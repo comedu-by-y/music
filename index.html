@@ -158,20 +158,23 @@
       background: rgba(244, 63, 94, 0.14);
     }
 
-    /* 선택 마디 플로팅 기호 툴바 */
+    /* 선택 마디 플로팅 기호 툴바 (.hidden 우선순위 버그 수정) */
     #floatingSymbolBar {
       position: absolute;
       z-index: 40;
       background: rgba(15, 23, 42, 0.96);
       border: 1px solid rgba(245, 158, 11, 0.55);
       border-radius: 10px;
-      padding: 5px;
+      padding: 6px;
       box-shadow: 0 10px 28px rgba(0, 0, 0, 0.6);
       backdrop-filter: blur(8px);
       display: flex;
-      flex-wrap: wrap;
-      gap: 4px;
+      flex-direction: column;
+      gap: 5px;
       max-width: min(92vw, 430px);
+    }
+    #floatingSymbolBar.hidden {
+      display: none !important;
     }
     .float-btn {
       padding: 3px 6px;
@@ -190,6 +193,26 @@
       background: #d97706;
       color: #fff;
       border-color: #fbbf24;
+    }
+    .float-btn-play {
+      background: #059669;
+      border-color: #34d399;
+      color: #ecfdf5;
+    }
+    .float-btn-play:hover {
+      background: #10b981;
+      color: #ffffff;
+    }
+    .float-btn-close {
+      background: #334155;
+      border-color: #475569;
+      color: #e2e8f0;
+      padding: 2px 7px;
+    }
+    .float-btn-close:hover {
+      background: #e11d48;
+      border-color: #fb7185;
+      color: #ffffff;
     }
 
     /* 드래그 앤 드롭 하이라이트 */
@@ -347,6 +370,9 @@
     <span id="lblQuickBarTarget" class="text-[11px] font-bold text-amber-300 shrink-0 px-2 py-0.5 rounded-lg bg-amber-500/15 border border-amber-500/30">
       선택된 마디 없음
     </span>
+    <button id="btnQuickPlayFrom" type="button" class="hidden shrink-0 px-2 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold border border-emerald-400/60 transition">
+      ▶ 여기서부터
+    </button>
     <div id="quickSymbolButtons" class="flex items-center gap-1 shrink-0">
       <button data-qsym="repeatRange" class="qsym-btn px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-[11px] font-bold text-sky-200 border border-slate-700">|: ~ :| 구간</button>
       <button data-qsym="repeatStart" class="qsym-btn px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-[11px] font-bold text-sky-300 border border-slate-700">|:</button>
@@ -427,8 +453,8 @@
       <div id="tabInspector" class="flex-1 overflow-y-auto p-3.5 space-y-3 text-xs">
         <div id="inspectorEmpty" class="p-4 rounded-xl bg-slate-950 border border-slate-800 text-slate-400 text-center leading-relaxed">
           악보에서 <strong class="text-amber-300">마디를 클릭</strong>하면<br />
-          세뇨, 코다, 도돌이표, 볼타, 박자, 템포를<br />
-          상세하게 편집할 수 있습니다.
+          세뇨, 코다, 도돌이표, 볼타, 박자, 템포 편집과<br />
+          <strong class="text-emerald-300">원하는 마디부터 바로 연주</strong>를 할 수 있습니다.
         </div>
 
         <div id="inspectorForm" class="hidden space-y-3">
@@ -437,7 +463,16 @@
               <div class="font-extrabold text-amber-300 text-sm" id="inspMeasureTitle">마디 #1</div>
               <div class="text-[10px] text-slate-400" id="inspMeasureMeta">1페이지</div>
             </div>
-            <button id="btnInspDelete" type="button" class="px-2.5 py-1 rounded-lg bg-rose-900/50 hover:bg-rose-700 text-rose-200 text-[11px] font-bold">삭제</button>
+            <div class="flex items-center gap-1.5">
+              <button id="btnInspPlayFrom" type="button" class="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold">▶ 여기서</button>
+              <button id="btnInspDelete" type="button" class="px-2.5 py-1 rounded-lg bg-rose-900/50 hover:bg-rose-700 text-rose-200 text-[11px] font-bold">삭제</button>
+            </div>
+          </div>
+
+          <!-- 여러 번 연주되는 마디일 경우 회차 선택 -->
+          <div id="inspPlayPassWrap" class="hidden p-2.5 rounded-xl bg-emerald-950/30 border border-emerald-500/30 space-y-1.5">
+            <div class="text-[10px] font-bold text-emerald-300">반복 회차별 시작 위치</div>
+            <div id="inspPlayPassList" class="flex flex-wrap gap-1.5"></div>
           </div>
 
           <div class="space-y-1">
@@ -593,6 +628,7 @@
           <div class="font-bold text-slate-300">단축키 안내</div>
           <div><kbd class="px-1 bg-slate-800 rounded text-slate-200">Space</kbd> 연주 / 일시정지</div>
           <div><kbd class="px-1 bg-slate-800 rounded text-slate-200">← / →</kbd> 이전 / 다음 페이지</div>
+          <div><kbd class="px-1 bg-slate-800 rounded text-slate-200">Esc</kbd> 팝업 닫기 / 선택 해제</div>
           <div><kbd class="px-1 bg-slate-800 rounded text-slate-200">Delete</kbd> 선택한 마디 삭제</div>
         </div>
       </div>
@@ -710,6 +746,7 @@
       warnings: [],
 
       selectedMeasureId: null,
+      floatingBarOpen: false,
       lastBatchIds: [],
       tool: 'select',     // 'select' | 'draw' | 'rowSplit' | 'edit' | 'tagDrag'
       rowSplitCount: 4,
@@ -806,6 +843,10 @@
         if (Math.abs(ca - cb) > tol) return ca - cb;
         return a.x - b.x;
       });
+    }
+
+    function getStepsForMeasure(measureId) {
+      return appState.timeline.filter(s => s.measureId === measureId);
     }
 
     // ---------- 상태 머신 (Score Unrolling) ----------
@@ -1051,6 +1092,7 @@
       appState.defaultTimeSig = '4/4';
       appState.refHeight = 0.14;
       appState.selectedMeasureId = null;
+      appState.floatingBarOpen = false;
       appState.lastBatchIds = [];
       document.getElementById('inpBpm').value = '108';
       document.getElementById('lblScoreName').textContent = 'Demo_Etude.pdf (데모 악보)';
@@ -1392,7 +1434,7 @@
       layer.innerHTML = '';
 
       const activeStep = appState.timeline[appState.currentStepIdx];
-      const activeId = (appState.isPlaying || appState.currentStepIdx > 0) && activeStep ? activeStep.measureId : null;
+      const activeId = appState.isPlaying && activeStep ? activeStep.measureId : null;
 
       appState.measures.forEach((m, globalIdx) => {
         if (m.page !== appState.currentPage) return;
@@ -1414,7 +1456,6 @@
         // 커서 설정
         if (appState.tool === 'select') box.style.cursor = 'pointer';
         else if (appState.tool === 'edit') box.style.cursor = 'move';
-        else if (appState.tool === 'tagDrag') box.style.cursor = 'crosshair';
         else box.style.cursor = 'crosshair';
 
         // 상단 마디 번호
@@ -1465,16 +1506,97 @@
     }
 
     // ---------- 선택 마디 플로팅 기호 툴바 ----------
+    function closeFloatingBar(deselect = false) {
+      appState.floatingBarOpen = false;
+      if (deselect) appState.selectedMeasureId = null;
+      const bar = document.getElementById('floatingSymbolBar');
+      if (bar) {
+        bar.classList.add('hidden');
+        bar.style.display = 'none';
+        bar.innerHTML = '';
+      }
+      if (deselect) {
+        renderMeasureOverlays();
+        updateQuickBarUI();
+        updateInspectorUI();
+      }
+    }
+
     function updateFloatingSymbolBar() {
       const bar = document.getElementById('floatingSymbolBar');
       const stageWrap = document.getElementById('stageWrap');
       if (!bar || !stageWrap) return;
 
-      const m = appState.measures.find(x => x.id === appState.selectedMeasureId);
-      if (!m || m.page !== appState.currentPage || appState.isPlaying || appState.tool === 'tagDrag') {
+      const mIdx = appState.measures.findIndex(x => x.id === appState.selectedMeasureId);
+      const m = mIdx >= 0 ? appState.measures[mIdx] : null;
+      if (!m || !appState.floatingBarOpen || m.page !== appState.currentPage || appState.isPlaying || appState.tool !== 'select') {
         bar.classList.add('hidden');
+        bar.style.display = 'none';
+        bar.innerHTML = '';
         return;
       }
+
+      bar.innerHTML = '';
+
+      // 상단 행: 마디 번호 + 여기서부터 연주 + 닫기(✕)
+      const topRow = document.createElement('div');
+      topRow.className = 'flex items-center justify-between gap-1.5 flex-wrap pb-1 border-b border-slate-700/80';
+
+      const leftGroup = document.createElement('div');
+      leftGroup.className = 'flex items-center gap-1 flex-wrap';
+
+      const titleBadge = document.createElement('span');
+      titleBadge.className = 'text-[11px] font-extrabold text-amber-300 px-1.5 py-0.5 rounded bg-amber-500/15';
+      titleBadge.textContent = m.label ? `마디 #${mIdx + 1} (${m.label})` : `마디 #${mIdx + 1}`;
+      leftGroup.appendChild(titleBadge);
+
+      const matches = getStepsForMeasure(m.id);
+      if (matches.length <= 1) {
+        const playBtn = document.createElement('button');
+        playBtn.type = 'button';
+        playBtn.className = 'float-btn float-btn-play';
+        playBtn.textContent = '▶ 여기서 시작';
+        playBtn.addEventListener('pointerdown', (e) => e.stopPropagation());
+        playBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          playFromMeasure(m.id);
+        });
+        leftGroup.appendChild(playBtn);
+      } else {
+        matches.slice(0, 3).forEach((st, passNo) => {
+          const playBtn = document.createElement('button');
+          playBtn.type = 'button';
+          playBtn.className = 'float-btn float-btn-play';
+          const shortLabel = st.isAfterDsDc ? 'D.S.후' : `${passNo + 1}회`;
+          playBtn.textContent = `▶ ${shortLabel}`;
+          playBtn.title = `${st.stepIndex + 1}단계 (${st.reason})부터 연주`;
+          playBtn.addEventListener('pointerdown', (e) => e.stopPropagation());
+          playBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            playFromMeasure(m.id, st.stepIndex);
+          });
+          leftGroup.appendChild(playBtn);
+        });
+      }
+
+      const closeBtn = document.createElement('button');
+      closeBtn.type = 'button';
+      closeBtn.className = 'float-btn float-btn-close';
+      closeBtn.title = '팝업 닫기 (Esc)';
+      closeBtn.textContent = '✕';
+      closeBtn.addEventListener('pointerdown', (e) => e.stopPropagation());
+      closeBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        closeFloatingBar(false);
+      });
+
+      topRow.appendChild(leftGroup);
+      topRow.appendChild(closeBtn);
+      bar.appendChild(topRow);
+
+      // 하단 행: 기호 토글 버튼 + 삭제
+      const symRow = document.createElement('div');
+      symRow.className = 'flex flex-wrap gap-1';
 
       const items = [
         { sym: 'repeatStart', label: '|:', active: m.repeatStart },
@@ -1490,7 +1612,6 @@
         { sym: 'fermata', label: '𝄐', active: m.fermata },
       ];
 
-      bar.innerHTML = '';
       items.forEach(it => {
         const b = document.createElement('button');
         b.type = 'button';
@@ -1502,7 +1623,7 @@
           applySymbolToMeasure(m, it.sym, true);
           recalculateAndRender();
         });
-        bar.appendChild(b);
+        symRow.appendChild(b);
       });
 
       const delBtn = document.createElement('button');
@@ -1515,15 +1636,18 @@
         e.stopPropagation();
         deleteSelectedMeasure();
       });
-      bar.appendChild(delBtn);
+      symRow.appendChild(delBtn);
+
+      bar.appendChild(symRow);
 
       bar.classList.remove('hidden');
+      bar.style.display = 'flex';
 
       // 위치 계산 (마디 바로 위, 공간 부족 시 아래)
       const stageW = stageWrap.clientWidth || 800;
       const stageH = stageWrap.clientHeight || 1000;
       const barW = bar.offsetWidth || 320;
-      const barH = bar.offsetHeight || 40;
+      const barH = bar.offsetHeight || 68;
 
       const leftPx = clamp(m.x * stageW, 6, Math.max(6, stageW - barW - 6));
       let topPx = m.y * stageH - barH - 22;
@@ -1614,12 +1738,14 @@
 
     function updateQuickBarUI() {
       const lbl = document.getElementById('lblQuickBarTarget');
+      const playQuickBtn = document.getElementById('btnQuickPlayFrom');
       const btns = document.querySelectorAll('.qsym-btn');
       if (!lbl) return;
 
       if (appState.tool === 'tagDrag') {
         lbl.textContent = '🏷️ 드래그로 찍을 기호:';
         lbl.className = 'text-[11px] font-bold text-rose-200 shrink-0 px-2 py-0.5 rounded-lg bg-rose-500/20 border border-rose-500/40';
+        if (playQuickBtn) playQuickBtn.classList.add('hidden');
         btns.forEach(b => {
           const active = b.dataset.qsym === appState.tagDragSym;
           b.classList.toggle('bg-rose-600', active);
@@ -1635,9 +1761,14 @@
       if (sel) {
         lbl.textContent = `선택: 마디 #${idx + 1}`;
         lbl.className = 'text-[11px] font-bold text-amber-300 shrink-0 px-2 py-0.5 rounded-lg bg-amber-500/15 border border-amber-500/40';
+        if (playQuickBtn) {
+          playQuickBtn.classList.remove('hidden');
+          playQuickBtn.textContent = `▶ #${idx + 1}부터`;
+        }
       } else {
         lbl.textContent = '마디를 선택하세요';
         lbl.className = 'text-[11px] font-semibold text-slate-400 shrink-0 px-2 py-0.5 rounded-lg bg-slate-900 border border-slate-700';
+        if (playQuickBtn) playQuickBtn.classList.add('hidden');
       }
 
       btns.forEach(b => {
@@ -1680,6 +1811,7 @@
       appState.measures = appState.measures.filter(m => m.id !== appState.selectedMeasureId);
       appState.lastBatchIds = appState.lastBatchIds.filter(id => id !== appState.selectedMeasureId);
       appState.selectedMeasureId = null;
+      appState.floatingBarOpen = false;
       recalculateAndRender();
       showToast('선택한 마디를 삭제했습니다.', 'info');
     }
@@ -1841,6 +1973,7 @@
       }
       appState.measures = next;
       appState.selectedMeasureId = null;
+      appState.floatingBarOpen = false;
       appState.lastBatchIds = [];
       if (next.length > 0) appState.refHeight = next[0].h;
       updateRefHeightLabel();
@@ -1867,6 +2000,7 @@
         appState.currentPage = 1;
         appState.pageCanvasCache.clear();
         appState.selectedMeasureId = null;
+        appState.floatingBarOpen = false;
         appState.lastBatchIds = [];
         document.getElementById('lblScoreName').textContent = file.name;
 
@@ -1949,9 +2083,16 @@
 
         if (appState.tool === 'select') {
           if (boxEl) {
-            appState.selectedMeasureId = boxEl.dataset.id;
+            const clickedId = boxEl.dataset.id;
+            if (appState.selectedMeasureId === clickedId) {
+              appState.floatingBarOpen = !appState.floatingBarOpen;
+            } else {
+              appState.selectedMeasureId = clickedId;
+              appState.floatingBarOpen = true;
+            }
           } else {
             appState.selectedMeasureId = null;
+            appState.floatingBarOpen = false;
           }
           renderMeasureOverlays();
           updateQuickBarUI();
@@ -1961,6 +2102,7 @@
         }
 
         if (appState.tool === 'edit') {
+          appState.floatingBarOpen = false;
           if (boxEl) {
             const m = appState.measures.find(x => x.id === boxEl.dataset.id);
             if (!m) return;
@@ -1968,6 +2110,7 @@
             renderMeasureOverlays();
             updateInspectorUI();
             updateQuickBarUI();
+            updateFloatingSymbolBar();
             e.preventDefault();
             overlay.setPointerCapture(e.pointerId);
             drag = {
@@ -1979,12 +2122,16 @@
           } else {
             appState.selectedMeasureId = null;
             renderMeasureOverlays();
+            updateInspectorUI();
+            updateQuickBarUI();
             updateFloatingSymbolBar();
           }
           return;
         }
 
         if (appState.tool === 'draw' || appState.tool === 'rowSplit') {
+          appState.floatingBarOpen = false;
+          updateFloatingSymbolBar();
           e.preventDefault();
           overlay.setPointerCapture(e.pointerId);
           drag = { kind: appState.tool, sx: pos.x, sy: pos.y, cx: pos.x, cy: pos.y };
@@ -1992,6 +2139,8 @@
         }
 
         if (appState.tool === 'tagDrag') {
+          appState.floatingBarOpen = false;
+          updateFloatingSymbolBar();
           e.preventDefault();
           overlay.setPointerCapture(e.pointerId);
           drag = { kind: 'tagDrag', sx: pos.x, sy: pos.y, cx: pos.x, cy: pos.y };
@@ -2062,7 +2211,6 @@
             el.style.left = `${drag.measure.x * 100}%`;
             el.style.top = `${drag.measure.y * 100}%`;
           }
-          updateFloatingSymbolBar();
           return;
         }
 
@@ -2084,7 +2232,6 @@
             el.style.width = `${w * 100}%`;
             el.style.height = `${h * 100}%`;
           }
-          updateFloatingSymbolBar();
         }
       });
 
@@ -2109,6 +2256,7 @@
             });
             appState.measures.push(nm);
             appState.selectedMeasureId = nm.id;
+            appState.floatingBarOpen = false;
             appState.lastBatchIds = [nm.id];
             recalculateAndRender();
           }
@@ -2138,6 +2286,7 @@
               newIds.push(nm.id);
             }
             appState.selectedMeasureId = newIds[0];
+            appState.floatingBarOpen = false;
             appState.lastBatchIds = newIds;
             recalculateAndRender();
             showToast(`${count}마디를 일괄 생성했습니다! 바로 위 기호 바로 기호를 넣어보세요.`, 'success');
@@ -2166,6 +2315,7 @@
             showToast(`${hits.length}개 마디에 기호를 적용했습니다.`, 'success');
           }
           appState.selectedMeasureId = hits[0].id;
+          appState.floatingBarOpen = false;
           recalculateAndRender();
           return;
         }
@@ -2203,6 +2353,29 @@
       document.getElementById('inspRepeatStart').checked = !!m.repeatStart;
       document.getElementById('inspRepeatEnd').checked = !!m.repeatEnd;
       document.getElementById('inspRepeatCount').value = String(m.repeatCount || 2);
+
+      // 반복 회차별 시작 위치 버튼 렌더링
+      const passWrap = document.getElementById('inspPlayPassWrap');
+      const passList = document.getElementById('inspPlayPassList');
+      if (passWrap && passList) {
+        const matches = getStepsForMeasure(m.id);
+        if (matches.length > 1) {
+          passWrap.classList.remove('hidden');
+          passList.innerHTML = '';
+          matches.forEach((st, passNo) => {
+            const pb = document.createElement('button');
+            pb.type = 'button';
+            pb.className = 'px-2 py-1 rounded-lg bg-emerald-700/80 hover:bg-emerald-500 text-white text-[10px] font-bold transition';
+            const tag = st.isAfterDsDc ? 'D.S. 이후' : `${passNo + 1}회차`;
+            pb.textContent = `▶ ${st.stepIndex + 1}단계 (${tag})`;
+            pb.addEventListener('click', () => playFromMeasure(m.id, st.stepIndex));
+            passList.appendChild(pb);
+          });
+        } else {
+          passWrap.classList.add('hidden');
+          passList.innerHTML = '';
+        }
+      }
 
       const vArr = Array.isArray(m.volta) ? m.volta : [];
       document.querySelectorAll('.insp-volta').forEach(cb => {
@@ -2255,6 +2428,9 @@
       onChange('inspBpmOverride', (m, el) => m.bpmOverride = el.value.trim());
       onChange('inspFermata', (m, el) => m.fermata = el.checked);
 
+      document.getElementById('btnInspPlayFrom').addEventListener('click', () => {
+        if (appState.selectedMeasureId) playFromMeasure(appState.selectedMeasureId);
+      });
       document.getElementById('btnInspDelete').addEventListener('click', deleteSelectedMeasure);
       document.getElementById('chkIgnoreRepeatsAfterDs').addEventListener('change', (e) => {
         appState.ignoreRepeatsAfterDsDc = e.target.checked;
@@ -2270,29 +2446,43 @@
       list.innerHTML = '';
 
       appState.timeline.forEach((step, i) => {
-        const row = document.createElement('button');
-        row.type = 'button';
+        const row = document.createElement('div');
         const isCurrent = i === appState.currentStepIdx;
-        row.className = `w-full text-left px-2.5 py-2 rounded-lg border text-[11px] flex items-center justify-between gap-2 transition ${
+        row.className = `w-full text-left px-2.5 py-2 rounded-lg border text-[11px] flex items-center justify-between gap-2 transition cursor-pointer ${
           isCurrent
             ? 'bg-emerald-900/50 border-emerald-400 text-emerald-100'
             : 'bg-slate-950 border-slate-800 hover:bg-slate-800 text-slate-300'
         }`;
 
         const left = document.createElement('div');
-        left.className = 'min-w-0';
+        left.className = 'min-w-0 flex-1';
         const tagStr = step.tags.length > 0 ? ` [${step.tags.join(' ')}]` : '';
         left.innerHTML = `<div class="font-bold truncate">${i + 1}. 마디 #${step.measureNumber}${tagStr}</div>
           <div class="text-[10px] ${step.jumpType && step.jumpType !== 'end' ? 'text-amber-300 font-semibold' : 'text-slate-400'} truncate">
             ${step.timeSig} · ♩${step.bpm} · ${step.jumpNote || step.reason}
           </div>`;
 
+        const right = document.createElement('div');
+        right.className = 'flex items-center gap-1 shrink-0';
+
+        const playStepBtn = document.createElement('button');
+        playStepBtn.type = 'button';
+        playStepBtn.className = 'px-1.5 py-0.5 rounded bg-emerald-700/80 hover:bg-emerald-500 text-white text-[10px] font-bold';
+        playStepBtn.textContent = '▶';
+        playStepBtn.title = `${i + 1}단계(마디 #${step.measureNumber})부터 바로 연주`;
+        playStepBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          playFromMeasure(step.measureId, i);
+        });
+
         const badge = document.createElement('span');
-        badge.className = 'shrink-0 px-1.5 py-0.5 rounded bg-slate-800 text-[10px] font-mono text-sky-300';
+        badge.className = 'px-1.5 py-0.5 rounded bg-slate-800 text-[10px] font-mono text-sky-300';
         badge.textContent = `P${step.page}`;
 
+        right.appendChild(playStepBtn);
+        right.appendChild(badge);
         row.appendChild(left);
-        row.appendChild(badge);
+        row.appendChild(right);
         row.addEventListener('click', () => {
           jumpToStep(i);
         });
@@ -2330,7 +2520,10 @@
         const s = appState.timeline[appState.currentStepIdx];
         st.textContent = s ? `연주 중: ${appState.currentStepIdx + 1}/${appState.timeline.length} (마디 #${s.measureNumber})` : '';
       } else {
-        st.textContent = `대기 중 (${appState.timeline.length}단계)`;
+        const s = appState.timeline[appState.currentStepIdx];
+        st.textContent = s && appState.currentStepIdx > 0
+          ? `준비: ${appState.currentStepIdx + 1}/${appState.timeline.length} (마디 #${s.measureNumber})`
+          : `대기 중 (${appState.timeline.length}단계)`;
       }
     }
 
@@ -2368,6 +2561,25 @@
       const beats = step.beats || 4;
       const fermataMul = step.isFermata ? 1.8 : 1.0;
       return (60000 / bpm) * beats * fermataMul;
+    }
+
+    function updatePlayButtonVisual(state) {
+      const btn = document.getElementById('btnPlayPause');
+      const lbl = document.getElementById('lblPlayBtn');
+      if (!btn || !lbl) return;
+      if (state === 'playing') {
+        lbl.textContent = '일시정지';
+        btn.classList.remove('bg-emerald-600', 'hover:bg-emerald-500');
+        btn.classList.add('bg-amber-600', 'hover:bg-amber-500');
+      } else if (state === 'paused') {
+        lbl.textContent = '계속 연주';
+        btn.classList.remove('bg-amber-600', 'hover:bg-amber-500');
+        btn.classList.add('bg-emerald-600', 'hover:bg-emerald-500');
+      } else {
+        lbl.textContent = '연주 시작';
+        btn.classList.remove('bg-amber-600', 'hover:bg-amber-500');
+        btn.classList.add('bg-emerald-600', 'hover:bg-emerald-500');
+      }
     }
 
     function updateUpcomingBanner(step) {
@@ -2460,21 +2672,43 @@
         return;
       }
       ensureAudioContext();
+      if (appState.rafId) {
+        cancelAnimationFrame(appState.rafId);
+        appState.rafId = null;
+      }
       appState.isPlaying = true;
-      document.getElementById('lblPlayBtn').textContent = '일시정지';
-      document.getElementById('btnPlayPause').classList.replace('bg-emerald-600', 'bg-amber-600');
-      document.getElementById('btnPlayPause').classList.replace('hover:bg-emerald-500', 'hover:bg-amber-500');
+      appState.floatingBarOpen = false;
+      updatePlayButtonVisual('playing');
       enterStep(appState.currentStepIdx);
       appState.rafId = requestAnimationFrame(playbackTick);
+    }
+
+    function playFromMeasure(measureId, specificStepIdx = null) {
+      if (appState.timeline.length === 0) {
+        showToast('연주할 마디가 없습니다.', 'warn');
+        return;
+      }
+      let targetIdx = specificStepIdx;
+      if (targetIdx === null || targetIdx < 0 || targetIdx >= appState.timeline.length) {
+        targetIdx = appState.timeline.findIndex(s => s.measureId === measureId);
+      }
+      if (targetIdx < 0) {
+        showToast('선택한 마디가 현재 연주 순서에 포함되어 있지 않습니다. (볼타/코다 연결을 확인하세요)', 'warn');
+        return;
+      }
+      appState.floatingBarOpen = false;
+      appState.currentStepIdx = targetIdx;
+      const step = appState.timeline[targetIdx];
+      startPlayback();
+      showToast(`마디 #${step.measureNumber} (${targetIdx + 1}단계)부터 연주를 시작합니다!`, 'success');
     }
 
     function pausePlayback() {
       appState.isPlaying = false;
       if (appState.rafId) cancelAnimationFrame(appState.rafId);
       appState.rafId = null;
-      document.getElementById('lblPlayBtn').textContent = '계속 연주';
-      document.getElementById('btnPlayPause').classList.replace('bg-amber-600', 'bg-emerald-600');
-      document.getElementById('btnPlayPause').classList.replace('hover:bg-amber-500', 'hover:bg-emerald-500');
+      appState.floatingBarOpen = false;
+      updatePlayButtonVisual('paused');
       document.getElementById('upcomingBanner').classList.add('hidden');
       renderMeasureOverlays();
       updateFloatingSymbolBar();
@@ -2486,9 +2720,8 @@
       if (appState.rafId) cancelAnimationFrame(appState.rafId);
       appState.rafId = null;
       appState.currentStepIdx = 0;
-      document.getElementById('lblPlayBtn').textContent = '연주 시작';
-      document.getElementById('btnPlayPause').classList.replace('bg-amber-600', 'bg-emerald-600');
-      document.getElementById('btnPlayPause').classList.replace('hover:bg-amber-500', 'hover:bg-emerald-500');
+      appState.floatingBarOpen = false;
+      updatePlayButtonVisual('stopped');
       document.getElementById('upcomingBanner').classList.add('hidden');
       document.getElementById('lblBeatDisplay').textContent = '-';
       renderMeasureOverlays();
@@ -2500,6 +2733,7 @@
     function jumpToStep(stepIdx) {
       if (stepIdx < 0 || stepIdx >= appState.timeline.length) return;
       appState.currentStepIdx = stepIdx;
+      appState.floatingBarOpen = false;
       const step = appState.timeline[stepIdx];
       appState.currentPage = step.page;
       appState.selectedMeasureId = step.measureId;
@@ -2510,6 +2744,7 @@
         updateInspectorUI();
         updateQuickBarUI();
         renderTimelineUI();
+        updateFooterInfo();
       }
     }
 
@@ -2676,6 +2911,7 @@
       appState.refHeight = data.refHeight || null;
       appState.measures = Array.isArray(data.measures) ? data.measures.map(m => ({ ...m })) : [];
       appState.selectedMeasureId = null;
+      appState.floatingBarOpen = false;
       appState.lastBatchIds = [];
       appState.currentPage = 1;
 
@@ -2882,6 +3118,7 @@
     // ---------- 도구 / 탭 전환 ----------
     function setTool(tool) {
       appState.tool = tool;
+      if (tool !== 'select') appState.floatingBarOpen = false;
       document.querySelectorAll('.tool-btn').forEach(b => {
         const active = b.dataset.tool === tool;
         b.classList.toggle('bg-sky-600', active);
@@ -2933,7 +3170,12 @@
         e.currentTarget.classList.toggle('opacity-50', !appState.metronomeEnabled);
       });
 
-      // PDF 열기 & 드래그 앤 드롭
+      // 빠른 기호 바의 "여기서부터 연주" 버튼
+      document.getElementById('btnQuickPlayFrom').addEventListener('click', () => {
+        if (appState.selectedMeasureId) playFromMeasure(appState.selectedMeasureId);
+      });
+
+      // PDF 열기 & 드래그 앤 드롭 & 빈 여백 클릭 시 팝업/선택 닫기
       document.getElementById('btnUploadPdf').addEventListener('click', () => document.getElementById('inpPdfFile').click());
       document.getElementById('inpPdfFile').addEventListener('change', (e) => {
         const file = e.target.files?.[0];
@@ -2941,6 +3183,11 @@
         e.target.value = '';
       });
       const vp = document.getElementById('canvasViewport');
+      vp.addEventListener('pointerdown', (e) => {
+        if (e.target === vp && (appState.selectedMeasureId || appState.floatingBarOpen)) {
+          closeFloatingBar(true);
+        }
+      });
       vp.addEventListener('dragover', (e) => { e.preventDefault(); vp.classList.add('is-file-dragover'); });
       vp.addEventListener('dragleave', () => vp.classList.remove('is-file-dragover'));
       vp.addEventListener('drop', (e) => {
@@ -3033,6 +3280,7 @@
         appState.clearConfirmUntil = 0;
         appState.measures = appState.measures.filter(m => m.page !== appState.currentPage);
         appState.selectedMeasureId = null;
+        appState.floatingBarOpen = false;
         appState.lastBatchIds = [];
         recalculateAndRender();
         showToast(`${appState.currentPage}페이지 마디를 모두 비웠습니다.`, 'info');
@@ -3057,12 +3305,14 @@
       document.getElementById('btnPrevPage').addEventListener('click', () => {
         if (appState.currentPage > 1) {
           appState.currentPage--;
+          appState.floatingBarOpen = false;
           renderCurrentPage();
         }
       });
       document.getElementById('btnNextPage').addEventListener('click', () => {
         if (appState.currentPage < appState.totalPages) {
           appState.currentPage++;
+          appState.floatingBarOpen = false;
           renderCurrentPage();
         }
       });
@@ -3087,13 +3337,22 @@
           if (appState.isPlaying) pausePlayback();
           else startPlayback();
         } else if (e.key === 'ArrowLeft') {
-          if (appState.currentPage > 1) { appState.currentPage--; renderCurrentPage(); }
+          if (appState.currentPage > 1) {
+            appState.currentPage--;
+            appState.floatingBarOpen = false;
+            renderCurrentPage();
+          }
         } else if (e.key === 'ArrowRight') {
-          if (appState.currentPage < appState.totalPages) { appState.currentPage++; renderCurrentPage(); }
+          if (appState.currentPage < appState.totalPages) {
+            appState.currentPage++;
+            appState.floatingBarOpen = false;
+            renderCurrentPage();
+          }
         } else if (e.key === 'Delete' || e.key === 'Backspace') {
           if (appState.selectedMeasureId) deleteSelectedMeasure();
         } else if (e.key === 'Escape') {
           closeLibraryModal();
+          closeFloatingBar(true);
           setTool('select');
         }
       });
