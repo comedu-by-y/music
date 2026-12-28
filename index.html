@@ -269,7 +269,7 @@
             시트 URL 미연결
           </span>
         </div>
-        <div id="lblScoreName" class="text-[11px] text-slate-400 truncate max-w-[170px] sm:max-w-[260px]">
+        <div id="lblScoreName" class="text-[11px] text-slate-400 truncate max-w-[180px] sm:max-w-[280px]">
           Demo_Etude.pdf (데모 악보)
         </div>
       </div>
@@ -295,14 +295,24 @@
       </div>
     </div>
 
-    <!-- 우측: PDF / 저장 / 라이브러리 / 패널 -->
+    <!-- 우측: PDF / 악보종류 / 저장 / 라이브러리 / 패널 -->
     <div class="flex items-center gap-1.5 flex-wrap">
       <input id="inpPdfFile" type="file" accept="application/pdf" class="hidden" />
+      <input id="inpAttachPdfFile" type="file" accept="application/pdf" class="hidden" />
       <button id="btnUploadPdf" type="button" class="px-2.5 py-1.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold transition">
         📄 PDF 열기
       </button>
-      <button id="btnSaveScore" type="button" class="px-2.5 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-500 text-white text-xs font-bold transition">
-        💾 저장
+      <select id="selHeaderInstrument" title="악보 종류 선택" aria-label="악보 종류 선택" class="bg-slate-950 border border-amber-500/40 rounded-xl px-2 py-1.5 text-xs font-bold text-amber-200 focus:outline-none focus:border-amber-400">
+        <option value="">악보 종류</option>
+        <option value="건반">🎹 건반</option>
+        <option value="신디">🎛️ 신디</option>
+        <option value="베이스">⚡ 베이스</option>
+        <option value="드럼">🥁 드럼</option>
+        <option value="기타">🎸 기타</option>
+      </select>
+      <button id="btnSaveScore" type="button" class="relative px-2.5 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-500 text-white text-xs font-bold transition flex items-center gap-1">
+        <span>💾</span><span id="lblSaveBtn">저장</span>
+        <span id="unsavedDot" class="hidden w-2 h-2 rounded-full bg-rose-400 ring-2 ring-slate-900"></span>
       </button>
       <button id="btnOpenLibrary" type="button" class="px-2.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-100 border border-slate-700 text-xs font-bold transition">
         📚 내 악보
@@ -397,6 +407,21 @@
 
     <!-- 좌측/중앙: 악보 뷰어 -->
     <main class="flex-1 flex flex-col min-w-0 min-h-0 bg-slate-950 relative">
+
+      <!-- PDF 원본 미연결 안내 배너 (시트 뷰어 모드일 때) -->
+      <div id="sheetModeBanner" class="hidden shrink-0 bg-amber-950/80 border-b border-amber-500/40 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs z-20">
+        <span id="lblSheetBannerText" class="text-amber-200 font-semibold">
+          PDF 원본이 연결되지 않아 간략 시트 화면으로 표시 중입니다.
+        </span>
+        <div class="flex items-center gap-1.5 shrink-0">
+          <button id="btnSheetDownloadPdf" type="button" class="hidden px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold">
+            ☁️ 드라이브에서 PDF 받기
+          </button>
+          <button id="btnSheetAttachPdf" type="button" class="px-2.5 py-1 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-[11px] font-bold">
+            📄 PDF 원본 연결하기
+          </button>
+        </div>
+      </div>
 
       <!-- 점프 / 페이지 넘김 예고 배너 -->
       <div id="upcomingBanner" class="hidden absolute top-3 left-1/2 -translate-x-1/2 z-30 px-4 py-1.5 rounded-full bg-amber-500 text-slate-950 font-extrabold text-xs sm:text-sm shadow-lg border border-amber-300 whitespace-nowrap pointer-events-none">
@@ -637,23 +662,31 @@
 
   <!-- ===================== 내 악보 라이브러리 & 구글 시트 동기화 모달 ===================== -->
   <div id="savedScoresModal" class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-3">
-    <div class="bg-slate-900 border border-slate-700 rounded-2xl w-full max-w-xl max-h-[90vh] flex flex-col overflow-hidden shadow-2xl">
+    <div class="bg-slate-900 border border-slate-700 rounded-2xl w-full max-w-2xl max-h-[92vh] flex flex-col overflow-hidden shadow-2xl">
       <div class="px-4 py-3 border-b border-slate-800 flex items-center justify-between">
         <div>
-          <h2 class="text-sm sm:text-base font-extrabold text-white">📚 내 악보 라이브러리 & 동기화</h2>
+          <h2 class="text-sm sm:text-base font-extrabold text-white">📚 내 악보 라이브러리</h2>
           <p id="lblUserId" class="text-[11px] text-slate-400">구글 시트 미연결 (브라우저 저장 + JSON 백업 가능)</p>
         </div>
         <button id="btnCloseLibrary" type="button" class="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition">✕</button>
       </div>
 
       <div class="overflow-y-auto flex-1">
-        <!-- 구글 스프레드시트 DB 연결 설정 -->
+        <!-- 구글 스프레드시트 DB 연결 설정 & 진단 -->
         <div class="p-4 border-b border-slate-800 bg-emerald-950/20 space-y-2">
-          <div class="flex items-center justify-between gap-2">
+          <div class="flex items-center justify-between gap-2 flex-wrap">
             <span class="text-xs font-bold text-emerald-300">📊 구글 스프레드시트 DB 주소 (Apps Script)</span>
-            <button id="btnRefreshCloud" type="button" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-emerald-300 border border-emerald-500/30 text-[11px] font-semibold transition">
-              🔄 새로고침
-            </button>
+            <div class="flex items-center gap-1.5 flex-wrap">
+              <button id="btnCopySyncLink" type="button" class="px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-[11px] font-semibold transition shadow">
+                🔗 모바일 연결 링크 복사
+              </button>
+              <button id="btnPingCloud" type="button" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-sky-300 border border-sky-500/30 text-[11px] font-semibold transition">
+                🔍 연결·시트 진단
+              </button>
+              <button id="btnRefreshCloud" type="button" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-emerald-300 border border-emerald-500/30 text-[11px] font-semibold transition">
+                🔄 새로고침
+              </button>
+            </div>
           </div>
           <div class="flex gap-2">
             <input id="inpSheetUrl" type="url" placeholder="https://script.google.com/macros/s/.../exec" class="flex-1 bg-slate-950 border border-emerald-500/30 rounded-xl px-3 py-2 text-xs text-slate-100 focus:outline-none focus:border-emerald-400" />
@@ -661,48 +694,58 @@
               연결
             </button>
           </div>
-          <p class="text-[11px] text-slate-400">
-            내 구글 시트 웹 앱 주소를 한 번만 입력하면 자동 저장되며, 모바일 연결 링크에도 함께 포함됩니다.
-          </p>
-        </div>
-
-        <!-- 모바일·다른 기기 연동 -->
-        <div class="p-4 border-b border-slate-800 bg-indigo-950/30 space-y-2">
-          <div class="flex items-center justify-between gap-2 flex-wrap">
-            <span class="text-xs font-bold text-indigo-200">📱 다른 기기(모바일) 동기화 코드</span>
-            <button id="btnCopySyncLink" type="button" class="px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-[11px] font-semibold transition shadow">
-              🔗 모바일 연결 링크 복사
-            </button>
-          </div>
-          <div class="flex gap-2">
-            <input id="inpSyncCode" type="text" placeholder="동기화 코드 입력 (예: MYSCORE01)" class="flex-1 bg-slate-950 border border-indigo-500/40 rounded-xl px-3 py-2 text-xs sm:text-sm font-mono font-bold tracking-wider text-amber-300 uppercase focus:outline-none focus:border-amber-400" />
-            <button id="btnApplySyncCode" type="button" class="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-100 border border-slate-700 text-xs font-bold transition shrink-0">
-              코드 연결
-            </button>
-          </div>
           <p class="text-[11px] text-slate-400 leading-relaxed">
-            <strong class="text-indigo-300">모바일 연결 링크</strong>를 폰으로 보내 열면 구글 시트 주소와 동기화 코드가 자동으로 세팅됩니다.
+            동기화 코드 없이 <strong class="text-emerald-300">시트에 저장된 모든 악보가 바로 보입니다.</strong> 모바일에서는 복사한 연결 링크로 접속하면 그대로 열립니다.
           </p>
+          <div id="cloudDiagBox" class="hidden p-2.5 rounded-xl bg-slate-950/90 border border-slate-700 text-[11px] leading-relaxed text-slate-300"></div>
         </div>
 
-        <!-- 현재 악보 저장 -->
-        <div class="p-4 border-b border-slate-800 flex gap-2">
-          <input id="inpSaveTitle" type="text" placeholder="저장할 악보 제목" class="flex-1 bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-amber-400" />
-          <button id="btnModalSave" type="button" class="px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-500 text-white text-xs font-bold shrink-0">
-            현재 악보 저장
-          </button>
+        <!-- 현재 악보 & 악보 종류 선택 저장 -->
+        <div class="p-4 border-b border-slate-800 space-y-2.5">
+          <div class="flex flex-wrap sm:flex-nowrap gap-2">
+            <input id="inpSaveTitle" type="text" placeholder="저장할 악보 제목" class="flex-1 min-w-[160px] bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-amber-400" />
+            <select id="selSaveInstrument" aria-label="저장할 악보 종류" class="bg-slate-950 border border-amber-500/40 rounded-xl px-3 py-2 text-xs font-bold text-amber-200 focus:outline-none focus:border-amber-400 shrink-0">
+              <option value="">종류 선택</option>
+              <option value="건반">🎹 건반</option>
+              <option value="신디">🎛️ 신디</option>
+              <option value="베이스">⚡ 베이스</option>
+              <option value="드럼">🥁 드럼</option>
+              <option value="기타">🎸 기타</option>
+            </select>
+            <button id="btnModalSave" type="button" class="px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-500 text-white text-xs font-bold shrink-0">
+              현재 악보 저장
+            </button>
+          </div>
+          <div class="flex items-center justify-between gap-2 flex-wrap text-[11px]">
+            <label class="flex items-center gap-1.5 text-slate-200 cursor-pointer">
+              <input id="chkSaveWithPdf" type="checkbox" checked class="accent-emerald-500" />
+              <span>PDF 원본도 구글 드라이브(<code class="text-emerald-300">ScoreFlowPDFs</code>)에 함께 저장</span>
+            </label>
+            <div class="flex items-center gap-2">
+              <span id="lblPdfStatusInModal" class="text-[10px] text-slate-400">PDF 없음</span>
+              <button id="btnUploadPdfOnly" type="button" class="hidden px-2 py-0.5 rounded bg-emerald-700 hover:bg-emerald-600 text-white text-[10px] font-bold">
+                ☁️ PDF 지금 업로드
+              </button>
+            </div>
+          </div>
         </div>
 
         <!-- 저장된 악보 목록 -->
-        <div class="p-4 space-y-2">
-          <div class="text-xs font-bold text-slate-300">저장된 악보 목록</div>
+        <div class="p-4 space-y-2.5">
+          <div class="flex items-center justify-between gap-2 flex-wrap">
+            <div class="text-xs font-bold text-slate-300">저장된 내 악보 목록</div>
+            <span id="lblSavedCount" class="text-[11px] font-mono text-emerald-300">전체 0개</span>
+          </div>
+
+          <div id="instrumentFilterBar" class="flex flex-wrap gap-1.5"></div>
+          <div id="syncMismatchBanner" class="hidden p-3 rounded-xl bg-amber-950/60 border border-amber-500/50 text-[11px] text-amber-100 leading-relaxed space-y-2"></div>
           <div id="savedScoresList" class="space-y-2"></div>
         </div>
       </div>
 
       <!-- 하단 JSON 내보내기 / 불러오기 -->
       <div class="px-4 py-3 border-t border-slate-800 bg-slate-950/70 flex items-center justify-between gap-2 flex-wrap">
-        <span class="text-[11px] text-slate-400">PDF 원본 없이 마디·기호 설계도만 저장됩니다.</span>
+        <span class="text-[11px] text-slate-400">PDF 원본은 구글 드라이브 + 브라우저 캐시(IndexedDB)에 저장됩니다. (12MB 이하)</span>
         <div class="flex items-center gap-2">
           <button id="btnExportJson" type="button" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-[11px] font-bold">⬇️ JSON 백업</button>
           <input id="inpImportJson" type="file" accept=".json,application/json" class="hidden" />
@@ -721,38 +764,68 @@
       window.pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
     }
 
+    // ---------- 악보 종류 정의 ----------
+    const INSTRUMENTS = [
+      { value: '건반', label: '건반', emoji: '🎹', badgeClass: 'bg-sky-500/20 text-sky-300 border-sky-500/30', activeClass: 'bg-sky-600 text-white border-sky-400' },
+      { value: '신디', label: '신디', emoji: '🎛️', badgeClass: 'bg-violet-500/20 text-violet-300 border-violet-500/30', activeClass: 'bg-violet-600 text-white border-violet-400' },
+      { value: '베이스', label: '베이스', emoji: '⚡', badgeClass: 'bg-amber-500/20 text-amber-300 border-amber-500/30', activeClass: 'bg-amber-600 text-white border-amber-400' },
+      { value: '드럼', label: '드럼', emoji: '🥁', badgeClass: 'bg-rose-500/20 text-rose-300 border-rose-500/30', activeClass: 'bg-rose-600 text-white border-rose-400' },
+      { value: '기타', label: '기타', emoji: '🎸', badgeClass: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30', activeClass: 'bg-emerald-600 text-white border-emerald-400' },
+    ];
+    const INSTRUMENT_MAP = Object.fromEntries(INSTRUMENTS.map(it => [it.value, it]));
+
+    function normalizeInstrument(raw) {
+      const val = String(raw || '').trim();
+      return INSTRUMENT_MAP[val] ? val : '';
+    }
+
     // ---------- 전역 상태 ----------
     const appState = {
       mode: 'demo', // 'demo' | 'pdf' | 'sheet'
       currentFileName: 'Demo_Etude.pdf',
+      currentTitle: '',
+      currentInstrument: '', // '' | '건반' | '신디' | '베이스' | '드럼' | '기타'
       currentDocId: null,
+      currentPdfFileId: '',
+      currentPdfSize: 0,
+      pdfBytes: null,     // Uint8Array (원본 PDF 보관 — Drive 업로드 / IndexedDB 캐시용)
+      pdfDirty: false,    // 새 PDF가 연결되어 아직 드라이브에 올라가지 않았는지 여부
+      hasUnsavedChanges: false,
+
       sheetWebAppUrl: '',
-      syncCode: '',
-      sharedScores: [],   // 구글 시트에서 조회된 악보들
+      libraryInstrumentFilter: 'all', // 'all' | '건반' | '신디' | '베이스' | '드럼' | '기타' | '__none__'
+      lastSheetTotalRows: null,
+      lastSheetName: '',
+      isOldAppsScript: false,
+      needsInstrumentSchemaUpgrade: false,
+
+      sharedScores: [],   // 구글 시트에서 조회된 전체 악보들
       localScores: [],    // 브라우저 localStorage 백업 악보들
       savedScores: [],    // 통합 표시 목록
+      cachedPdfKeys: new Set(),
+
       totalPages: 3,
       currentPage: 1,
-      pageAspects: {},    // { 1: 0.707, ... } width / height
+      pageAspects: {},
       pdfDoc: null,
-      pageCanvasCache: new Map(), // pageNum -> HTMLCanvasElement (offscreen hi-res)
+      pageCanvasCache: new Map(),
       zoom: 1.0,
 
       bpm: 108,
       defaultTimeSig: '4/4',
       ignoreRepeatsAfterDsDc: true,
-      measures: [],       // { id, page, x, y, w, h, label, repeatStart, repeatEnd, repeatCount, volta, segno, coda, toCoda, dsType, dcType, fine, fermata, timeSig, bpmOverride }
+      measures: [],
       timeline: [],
       warnings: [],
 
       selectedMeasureId: null,
       floatingBarOpen: false,
       lastBatchIds: [],
-      tool: 'select',     // 'select' | 'draw' | 'rowSplit' | 'edit' | 'tagDrag'
+      tool: 'select',
       rowSplitCount: 4,
       tagDragSym: 'repeatRange',
       unifyHeight: true,
-      refHeight: null,    // normalized 0~1
+      refHeight: null,
 
       isPlaying: false,
       metronomeEnabled: true,
@@ -764,24 +837,162 @@
       audioCtx: null,
 
       clearConfirmUntil: 0,
+      lastSheetBannerMsg: '',
     };
 
     const LOCAL_SCORES_KEY = 'scoreflow_local_scores_v2';
     const GEMINI_KEY_STORAGE = 'scoreflow_gemini_key';
+    const MAX_DRIVE_PDF_BYTES = 12 * 1024 * 1024; // 12MB
+
+    // ---------- IndexedDB (로컬 PDF 원본 캐시) ----------
+    const PDF_IDB_NAME = 'ScoreFlowPdfCache';
+    const PDF_IDB_STORE = 'pdfs';
+
+    function openPdfCacheDb() {
+      return new Promise((resolve) => {
+        if (!window.indexedDB) { resolve(null); return; }
+        try {
+          const req = indexedDB.open(PDF_IDB_NAME, 1);
+          req.onupgradeneeded = (e) => {
+            const db = e.target.result;
+            if (!db.objectStoreNames.contains(PDF_IDB_STORE)) {
+              db.createObjectStore(PDF_IDB_STORE, { keyPath: 'key' });
+            }
+          };
+          req.onsuccess = () => resolve(req.result);
+          req.onerror = () => resolve(null);
+        } catch (_) {
+          resolve(null);
+        }
+      });
+    }
+
+    async function idbSavePdf(key, fileName, bytes, pdfFileId = '') {
+      if (!key || !bytes) return;
+      const db = await openPdfCacheDb();
+      if (!db) return;
+      return new Promise((resolve) => {
+        try {
+          const tx = db.transaction(PDF_IDB_STORE, 'readwrite');
+          tx.objectStore(PDF_IDB_STORE).put({
+            key,
+            fileName: fileName || 'score.pdf',
+            pdfFileId: pdfFileId || '',
+            bytes: new Uint8Array(bytes),
+            updatedAt: Date.now(),
+          });
+          tx.oncomplete = () => {
+            appState.cachedPdfKeys.add(key);
+            db.close();
+            resolve();
+          };
+          tx.onerror = () => { db.close(); resolve(); };
+        } catch (_) {
+          db.close();
+          resolve();
+        }
+      });
+    }
+
+    async function idbLoadPdf(key) {
+      if (!key) return null;
+      const db = await openPdfCacheDb();
+      if (!db) return null;
+      return new Promise((resolve) => {
+        try {
+          const tx = db.transaction(PDF_IDB_STORE, 'readonly');
+          const req = tx.objectStore(PDF_IDB_STORE).get(key);
+          req.onsuccess = () => {
+            const val = req.result || null;
+            db.close();
+            if (val && val.bytes) {
+              val.bytes = val.bytes instanceof Uint8Array ? val.bytes : new Uint8Array(val.bytes);
+            }
+            resolve(val);
+          };
+          req.onerror = () => { db.close(); resolve(null); };
+        } catch (_) {
+          db.close();
+          resolve(null);
+        }
+      });
+    }
+
+    async function idbDeletePdf(key) {
+      if (!key) return;
+      const db = await openPdfCacheDb();
+      if (!db) return;
+      return new Promise((resolve) => {
+        try {
+          const tx = db.transaction(PDF_IDB_STORE, 'readwrite');
+          tx.objectStore(PDF_IDB_STORE).delete(key);
+          tx.oncomplete = () => { appState.cachedPdfKeys.delete(key); db.close(); resolve(); };
+          tx.onerror = () => { db.close(); resolve(); };
+        } catch (_) {
+          db.close();
+          resolve();
+        }
+      });
+    }
+
+    async function idbRefreshKeys() {
+      const db = await openPdfCacheDb();
+      if (!db) return;
+      return new Promise((resolve) => {
+        try {
+          const tx = db.transaction(PDF_IDB_STORE, 'readonly');
+          const req = tx.objectStore(PDF_IDB_STORE).getAllKeys();
+          req.onsuccess = () => {
+            appState.cachedPdfKeys = new Set((req.result || []).map(String));
+            db.close();
+            resolve();
+          };
+          req.onerror = () => { db.close(); resolve(); };
+        } catch (_) {
+          db.close();
+          resolve();
+        }
+      });
+    }
 
     // ---------- 유틸리티 ----------
     function clamp(v, min, max) { return Math.max(min, Math.min(max, v)); }
     function uid() { return 'm_' + Math.random().toString(36).slice(2, 9) + Date.now().toString(36).slice(-4); }
+    function scoreFileKey(fileName, totalPages) { return `file:${fileName || 'score'}:${Number(totalPages || 1)}`; }
 
-    function normalizeSyncCode(raw) {
-      return String(raw || '').toUpperCase().replace(/[^A-Z0-9_-]/g, '').slice(0, 24);
+    function escapeHtml(str) {
+      return String(str || '').replace(/[&<>"']/g, (ch) => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+      }[ch]));
     }
 
-    function generateDefaultSyncCode() {
-      const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-      let code = 'SF-';
-      for (let i = 0; i < 4; i++) code += chars[Math.floor(Math.random() * chars.length)];
-      return code;
+    function formatBytes(n) {
+      const v = Number(n || 0);
+      if (v <= 0) return '0B';
+      if (v < 1024) return `${v}B`;
+      if (v < 1024 * 1024) return `${(v / 1024).toFixed(0)}KB`;
+      return `${(v / (1024 * 1024)).toFixed(2)}MB`;
+    }
+
+    function uint8ToBase64(bytes) {
+      const chunkSize = 0x2000; // 모바일 Safari 스택 오버플로우 방지
+      let binary = '';
+      for (let i = 0; i < bytes.length; i += chunkSize) {
+        const sub = bytes.subarray(i, i + chunkSize);
+        binary += String.fromCharCode.apply(null, sub);
+      }
+      return btoa(binary);
+    }
+
+    function base64ToUint8(b64) {
+      const clean = String(b64 || '').replace(/^data:[^;]+;base64,/, '').replace(/\s+/g, '');
+      const binary = atob(clean);
+      const len = binary.length;
+      const bytes = new Uint8Array(len);
+      for (let i = 0; i < len; i++) {
+        bytes[i] = binary.charCodeAt(i);
+      }
+      return bytes;
     }
 
     function parseTimeSigBeats(ts) {
@@ -790,7 +1001,7 @@
       return Number.isFinite(num) && num > 0 && num <= 16 ? num : 4;
     }
 
-    function showToast(msg, type = 'info') {
+    function showToast(msg, type = 'info', duration = 3200) {
       const c = document.getElementById('toastContainer');
       if (!c) return;
       const el = document.createElement('div');
@@ -807,7 +1018,106 @@
         el.style.opacity = '0';
         el.style.transition = 'opacity 0.25s ease';
         setTimeout(() => el.remove(), 260);
-      }, 2900);
+      }, duration);
+    }
+
+    function updateHeaderScoreLabel() {
+      const el = document.getElementById('lblScoreName');
+      if (!el) return;
+      const baseName = appState.mode === 'demo'
+        ? 'Demo_Etude.pdf (데모 악보)'
+        : (appState.currentTitle || appState.currentFileName || '내 악보');
+      el.textContent = appState.currentInstrument ? `[${appState.currentInstrument}] ${baseName}` : baseName;
+    }
+
+    function syncInstrumentUI() {
+      const val = normalizeInstrument(appState.currentInstrument);
+      const h = document.getElementById('selHeaderInstrument');
+      const m = document.getElementById('selSaveInstrument');
+      if (h && h.value !== val) h.value = val;
+      if (m && m.value !== val) m.value = val;
+      updateHeaderScoreLabel();
+    }
+
+    function setDirty(dirty) {
+      appState.hasUnsavedChanges = !!dirty;
+      const dot = document.getElementById('unsavedDot');
+      const lbl = document.getElementById('lblSaveBtn');
+      if (dot) dot.classList.toggle('hidden', !dirty);
+      if (lbl) lbl.textContent = dirty ? '저장*' : '저장';
+    }
+
+    function updatePdfStatusInModal() {
+      const lbl = document.getElementById('lblPdfStatusInModal');
+      const btn = document.getElementById('btnUploadPdfOnly');
+      if (!lbl || !btn) return;
+      if (appState.mode === 'demo') {
+        lbl.textContent = '데모 악보';
+        lbl.className = 'text-[10px] text-slate-400';
+        btn.classList.add('hidden');
+        return;
+      }
+      if (appState.pdfBytes && appState.pdfBytes.length > 0) {
+        const sz = formatBytes(appState.pdfBytes.length);
+        if (appState.currentPdfFileId && !appState.pdfDirty) {
+          lbl.textContent = `드라이브 저장됨 (${sz})`;
+          lbl.className = 'text-[10px] font-bold text-emerald-300';
+          btn.classList.add('hidden');
+        } else {
+          lbl.textContent = `로컬 PDF 대기 중 (${sz})`;
+          lbl.className = 'text-[10px] font-bold text-amber-300';
+          btn.classList.toggle('hidden', !(appState.currentDocId && !String(appState.currentDocId).startsWith('local_') && window.scoreCloudBridge?.isReady()));
+        }
+      } else if (appState.currentPdfFileId) {
+        lbl.textContent = `드라이브에 PDF 있음 (${formatBytes(appState.currentPdfSize)})`;
+        lbl.className = 'text-[10px] font-bold text-sky-300';
+        btn.classList.add('hidden');
+      } else {
+        lbl.textContent = '연결된 PDF 없음';
+        lbl.className = 'text-[10px] text-slate-500';
+        btn.classList.add('hidden');
+      }
+    }
+
+    function updateSheetModeBanner() {
+      const banner = document.getElementById('sheetModeBanner');
+      const text = document.getElementById('lblSheetBannerText');
+      const btnDl = document.getElementById('btnSheetDownloadPdf');
+      if (!banner || !text || !btnDl) return;
+
+      if (appState.mode !== 'sheet') {
+        banner.classList.add('hidden');
+        appState.lastSheetBannerMsg = '';
+        return;
+      }
+      banner.classList.remove('hidden');
+      if (appState.lastSheetBannerMsg) {
+        text.textContent = appState.lastSheetBannerMsg;
+      } else if (appState.currentPdfFileId) {
+        text.textContent = `구글 드라이브에 PDF 원본(${formatBytes(appState.currentPdfSize)})이 저장되어 있습니다.`;
+      } else {
+        text.textContent = '이 악보에 연결된 PDF 원본이 없어 간략 시트 화면으로 표시 중입니다. PDF 파일을 연결한 뒤 저장해 보세요.';
+      }
+      btnDl.classList.toggle('hidden', !appState.currentPdfFileId);
+    }
+
+    function setCloudDiagBox(html, tone = 'info') {
+      const box = document.getElementById('cloudDiagBox');
+      if (!box) return;
+      if (!html) {
+        box.classList.add('hidden');
+        box.innerHTML = '';
+        return;
+      }
+      const cls = {
+        success: 'bg-emerald-950/60 border-emerald-500/40 text-emerald-100',
+        warn: 'bg-amber-950/60 border-amber-500/50 text-amber-100',
+        error: 'bg-rose-950/60 border-rose-500/50 text-rose-100',
+        info: 'bg-slate-950/90 border-slate-700 text-slate-300',
+      };
+      box.className = `p-2.5 rounded-xl border text-[11px] leading-relaxed ${cls[tone] || cls.info}`;
+      box.innerHTML = html;
+      box.classList.remove('hidden');
     }
 
     function createMeasureObj(overrides = {}) {
@@ -836,7 +1146,6 @@
     function sortMeasures() {
       appState.measures.sort((a, b) => {
         if (a.page !== b.page) return a.page - b.page;
-        // 같은 줄(단) 판별: 세로 중심이 서로의 높이 55% 이내에 있으면 같은 줄
         const ca = a.y + a.h / 2;
         const cb = b.y + b.h / 2;
         const tol = Math.max(a.h, b.h) * 0.55;
@@ -886,7 +1195,7 @@
       const triggeredJumps = new Set();
 
       let dsDcActive = false;
-      let pendingTarget = null; // 'coda' | 'fine' | null
+      let pendingTarget = null;
       let currentBpm = Number(appState.bpm) || 108;
       let currentTimeSig = appState.defaultTimeSig || '4/4';
 
@@ -904,7 +1213,6 @@
         const m = measures[idx];
         const voltaArr = Array.isArray(m.volta) ? m.volta : [];
 
-        // 볼타(1., 2., 3.) 회차 체크
         if (voltaArr.length > 0) {
           if (!(dsDcActive && appState.ignoreRepeatsAfterDsDc)) {
             const startIdx = findNearestRepeatStart(idx);
@@ -914,7 +1222,6 @@
               continue;
             }
           } else {
-            // D.S./D.C. 이후 반복 생략 시, 뒤에 더 높은 볼타가 있으면 앞의 볼타는 건너뜀
             const maxV = Math.max(...voltaArr);
             let hasHigherLater = false;
             for (let j = idx + 1; j < measures.length; j++) {
@@ -973,14 +1280,12 @@
         timeline.push(step);
         steps++;
 
-        // 1) Fine 종료
         if (m.fine && dsDcActive && pendingTarget === 'fine') {
           step.jumpType = 'fine';
           step.jumpNote = 'Fine (종료)';
           break;
         }
 
-        // 2) To Coda / Da Coda (D.S./D.C. 이후에만 활성화)
         if (m.toCoda && dsDcActive && pendingTarget !== 'fine') {
           const codaIdx = measures.findIndex(x => x.coda);
           if (codaIdx >= 0 && !triggeredJumps.has('CODA_' + m.id)) {
@@ -993,7 +1298,6 @@
           }
         }
 
-        // 3) 도돌이표 끝 (:|)
         const ignoreRepeatNow = dsDcActive && appState.ignoreRepeatsAfterDsDc;
         if (m.repeatEnd && !ignoreRepeatNow) {
           const totalAllowed = Math.max(2, Number(m.repeatCount) || 2);
@@ -1010,7 +1314,6 @@
           }
         }
 
-        // 4) D.S. (달 세뇨)
         if (m.dsType && !triggeredJumps.has('DS_' + m.id)) {
           const segnoIdx = measures.findIndex(x => x.segno);
           if (segnoIdx >= 0) {
@@ -1029,7 +1332,6 @@
           }
         }
 
-        // 5) D.C. (다 카포)
         if (m.dcType && !triggeredJumps.has('DC_' + m.id)) {
           triggeredJumps.add('DC_' + m.id);
           dsDcActive = true;
@@ -1060,7 +1362,8 @@
       return { timeline, warnings };
     }
 
-    function recalculateAndRender() {
+    function recalculateAndRender(markChanged = false) {
+      if (markChanged) setDirty(true);
       sortMeasures();
       const { timeline, warnings } = unrollScore();
       appState.timeline = timeline;
@@ -1082,7 +1385,13 @@
       stopPlayback();
       appState.mode = 'demo';
       appState.currentFileName = 'Demo_Etude.pdf';
+      appState.currentTitle = '';
+      appState.currentInstrument = '';
       appState.currentDocId = null;
+      appState.currentPdfFileId = '';
+      appState.currentPdfSize = 0;
+      appState.pdfBytes = null;
+      appState.pdfDirty = false;
       appState.totalPages = 3;
       appState.currentPage = 1;
       appState.pageAspects = { 1: 0.72, 2: 0.72, 3: 0.72 };
@@ -1094,12 +1403,15 @@
       appState.selectedMeasureId = null;
       appState.floatingBarOpen = false;
       appState.lastBatchIds = [];
+      appState.lastSheetBannerMsg = '';
       document.getElementById('inpBpm').value = '108';
-      document.getElementById('lblScoreName').textContent = 'Demo_Etude.pdf (데모 악보)';
+      syncInstrumentUI();
       updateRefHeightLabel();
+      setDirty(false);
+      updateSheetModeBanner();
+      updatePdfStatusInModal();
 
       const ms = [];
-      // 1페이지: 2줄 × 4마디 (#1~#8)
       const p1Rows = [0.24, 0.56];
       const p1w = 0.21;
       const p1x0 = 0.08;
@@ -1122,7 +1434,6 @@
           }));
         }
       }
-      // 2페이지: 2줄 × 3마디 (#9~#14)
       const p2Rows = [0.22, 0.54];
       const p2w = 0.28;
       for (let r = 0; r < 2; r++) {
@@ -1142,7 +1453,6 @@
           }));
         }
       }
-      // 3페이지: 1줄 × 4마디 (#15~#18)
       for (let c = 0; c < 4; c++) {
         const n = 15 + c;
         ms.push(createMeasureObj({
@@ -1160,7 +1470,7 @@
 
       appState.measures = ms;
       renderCurrentPage();
-      recalculateAndRender();
+      recalculateAndRender(false);
     }
 
     function drawStaffLines(ctx, x, y, w, h, lineCount = 5) {
@@ -1235,7 +1545,6 @@
         const h = m.h * H;
         drawStaffLines(ctx, x, y, w, h, 5);
 
-        // Barlines
         ctx.strokeStyle = '#0f172a';
         ctx.lineWidth = 2;
         ctx.beginPath();
@@ -1245,7 +1554,6 @@
         ctx.lineTo(x + w, y + h * 0.74);
         ctx.stroke();
 
-        // Repeat markers
         if (m.repeatStart) {
           ctx.fillStyle = '#0f172a';
           ctx.fillRect(x, y + h * 0.26, 4, h * 0.48);
@@ -1328,7 +1636,7 @@
       ctx.fillText(`${pageNum} / ${appState.totalPages}`, W / 2, H - 36);
     }
 
-    // 모바일/원본 PDF 없는 환경용 동기화 시트 뷰어
+    // 모바일/원본 PDF 미연결 시 간략 시트 뷰어
     function renderSheetOnlyCanvas(canvas, pageNum) {
       const aspect = appState.pageAspects[pageNum] || 0.72;
       const W = 900;
@@ -1342,10 +1650,13 @@
       ctx.fillStyle = '#0f172a';
       ctx.textAlign = 'center';
       ctx.font = 'bold 24px sans-serif';
-      ctx.fillText(appState.currentFileName, W / 2, 56);
+      const titleText = appState.currentInstrument
+        ? `[${appState.currentInstrument}] ${appState.currentTitle || appState.currentFileName}`
+        : (appState.currentTitle || appState.currentFileName);
+      ctx.fillText(titleText, W / 2, 56);
       ctx.font = '13px sans-serif';
       ctx.fillStyle = '#64748b';
-      ctx.fillText(`동기화 시트 뷰어 · ${pageNum} / ${appState.totalPages} 페이지 (PDF 파일을 올리면 원본 배경과 겹쳐집니다)`, W / 2, 82);
+      ctx.fillText(`간략 시트 뷰어 · ${pageNum} / ${appState.totalPages} 페이지 (상단 배너에서 PDF 원본을 연결하거나 드라이브에서 받으세요)`, W / 2, 82);
 
       const pageMs = appState.measures.filter(m => m.page === pageNum);
       pageMs.forEach((m) => {
@@ -1395,7 +1706,9 @@
       } else if (appState.mode === 'sheet') {
         renderSheetOnlyCanvas(canvas, appState.currentPage);
       } else if (appState.mode === 'pdf' && appState.pdfDoc) {
-        const off = await getOrRenderPdfPageCanvas(appState.currentPage);
+        const safePage = clamp(appState.currentPage, 1, appState.pdfDoc.numPages);
+        appState.currentPage = safePage;
+        const off = await getOrRenderPdfPageCanvas(safePage);
         canvas.width = off.width;
         canvas.height = off.height;
         canvas.getContext('2d').drawImage(off, 0, 0);
@@ -1408,6 +1721,7 @@
 
       renderMeasureOverlays();
       updateFloatingSymbolBar();
+      updateSheetModeBanner();
     }
 
     // ---------- 마디 오버레이 렌더링 ----------
@@ -1453,18 +1767,15 @@
           box.classList.add('is-batch-hl');
         }
 
-        // 커서 설정
         if (appState.tool === 'select') box.style.cursor = 'pointer';
         else if (appState.tool === 'edit') box.style.cursor = 'move';
         else box.style.cursor = 'crosshair';
 
-        // 상단 마디 번호
         const numEl = document.createElement('div');
         numEl.className = 'measure-badge-num';
         numEl.textContent = m.label ? `#${globalIdx + 1} ${m.label}` : `#${globalIdx + 1}`;
         box.appendChild(numEl);
 
-        // 상단 우측 기호 배지들
         const chips = getMeasureBadgeChips(m);
         if (chips.length > 0) {
           const row = document.createElement('div');
@@ -1479,7 +1790,6 @@
           box.appendChild(row);
         }
 
-        // 바깥쪽 하단 진행 게이지 (음표/TAB 숫자를 절대 가리지 않음)
         if (m.id === activeId && appState.isPlaying) {
           const track = document.createElement('div');
           track.className = 'measure-progress-track';
@@ -1490,7 +1800,6 @@
           box.appendChild(track);
         }
 
-        // 이동·크기 조절 모드 핸들
         if (appState.tool === 'edit' && m.id === appState.selectedMeasureId) {
           ['nw', 'ne', 'sw', 'se', 'w', 'e'].forEach(dir => {
             const h = document.createElement('div');
@@ -1538,7 +1847,6 @@
 
       bar.innerHTML = '';
 
-      // 상단 행: 마디 번호 + 여기서부터 연주 + 닫기(✕)
       const topRow = document.createElement('div');
       topRow.className = 'flex items-center justify-between gap-1.5 flex-wrap pb-1 border-b border-slate-700/80';
 
@@ -1594,7 +1902,6 @@
       topRow.appendChild(closeBtn);
       bar.appendChild(topRow);
 
-      // 하단 행: 기호 토글 버튼 + 삭제
       const symRow = document.createElement('div');
       symRow.className = 'flex flex-wrap gap-1';
 
@@ -1621,7 +1928,7 @@
         b.addEventListener('click', (e) => {
           e.stopPropagation();
           applySymbolToMeasure(m, it.sym, true);
-          recalculateAndRender();
+          recalculateAndRender(true);
         });
         symRow.appendChild(b);
       });
@@ -1643,7 +1950,6 @@
       bar.classList.remove('hidden');
       bar.style.display = 'flex';
 
-      // 위치 계산 (마디 바로 위, 공간 부족 시 아래)
       const stageW = stageWrap.clientWidth || 800;
       const stageH = stageWrap.clientHeight || 1000;
       const barW = bar.offsetWidth || 320;
@@ -1705,13 +2011,12 @@
         updateQuickBarUI();
         return;
       }
-      // 도돌이표 구간 버튼: 방금 한 줄 일괄 그리기한 배치가 있으면 시작~끝에 걸기
       if (sym === 'repeatRange') {
         const batch = appState.measures.filter(m => appState.lastBatchIds.includes(m.id));
         if (batch.length >= 2) {
           batch[0].repeatStart = true;
           batch[batch.length - 1].repeatEnd = true;
-          recalculateAndRender();
+          recalculateAndRender(true);
           showToast('방금 그린 줄의 처음(|:)과 끝(:|)에 도돌이표를 걸었습니다!', 'success');
           return;
         }
@@ -1719,7 +2024,7 @@
         if (sel) {
           sel.repeatStart = true;
           sel.repeatEnd = true;
-          recalculateAndRender();
+          recalculateAndRender(true);
           showToast('선택된 마디에 도돌이표(|: :|)를 걸었습니다. 여러 마디는 "기호 드래그" 모드를 쓰세요!', 'info');
         } else {
           showToast('먼저 마디를 선택하거나 "🏷️ 기호 드래그" 모드로 여러 마디를 드래그하세요.', 'warn');
@@ -1733,7 +2038,7 @@
         return;
       }
       applySymbolToMeasure(sel, sym, true);
-      recalculateAndRender();
+      recalculateAndRender(true);
     }
 
     function updateQuickBarUI() {
@@ -1812,7 +2117,7 @@
       appState.lastBatchIds = appState.lastBatchIds.filter(id => id !== appState.selectedMeasureId);
       appState.selectedMeasureId = null;
       appState.floatingBarOpen = false;
-      recalculateAndRender();
+      recalculateAndRender(true);
       showToast('선택한 마디를 삭제했습니다.', 'info');
     }
 
@@ -1823,13 +2128,11 @@
       const ctx = canvas.getContext('2d', { willReadFrequently: true });
       const data = ctx.getImageData(0, 0, w, h).data;
 
-      // 그레이스케일 어두운 픽셀 판별
       const isDark = (x, y) => {
         const i = (y * w + x) * 4;
         return (data[i] * 0.299 + data[i + 1] * 0.587 + data[i + 2] * 0.114) < 185;
       };
 
-      // 1) 수평 투영: 오선/6선 TAB 줄 찾기
       const rowRatio = new Float32Array(h);
       const xStep = w > 1200 ? 2 : 1;
       const xSamples = Math.ceil(w / xStep);
@@ -1854,7 +2157,6 @@
         }
       }
 
-      // 가까운 가로선들을 하나의 보표(단)로 묶기
       const maxLineGap = Math.max(12, h * 0.025);
       const staffs = [];
       for (const ly of hLines) {
@@ -1866,10 +2168,8 @@
         }
       }
 
-      // 노이즈 제거 (최소 3개 선 이상 & 일정 높이 이상)
       let validStaffs = staffs.filter(s => s.count >= 3 && (s.bot - s.top) >= h * 0.018 && (s.bot - s.top) <= h * 0.20);
 
-      // 대보표(피아노 2줄) 모드일 때만 쌍으로 묶음
       if (staffMode === 'grand' && validStaffs.length >= 2) {
         const merged = [];
         for (let i = 0; i < validStaffs.length; i++) {
@@ -1888,12 +2188,10 @@
       const detected = [];
       const minBarWidth = w * 0.055;
 
-      // 2) 각 보표(단) 내부에서 수직 마디선 찾기
       for (const st of validStaffs) {
         const stH = st.bot - st.top;
-        const barColThresh = barSensitivity; // 0.45 ~ 0.95
+        const barColThresh = barSensitivity;
 
-        // 좌우 끝 찾기
         let xLeft = 0, xRight = w - 1;
         const sampleYs = [];
         for (let k = 0; k < 5; k++) sampleYs.push(Math.round(st.top + (stH * k) / 4));
@@ -1926,7 +2224,6 @@
         }
         if (inBar) bars.push(bStart);
 
-        // 너무 가까운 선 병합 (두꺼운 도돌이표선/겹세로줄/TAB 앞쪽 선)
         const cleanBars = [];
         for (const bx of bars) {
           if (cleanBars.length === 0) cleanBars.push(bx);
@@ -1977,13 +2274,27 @@
       appState.lastBatchIds = [];
       if (next.length > 0) appState.refHeight = next[0].h;
       updateRefHeightLabel();
-      recalculateAndRender();
+      recalculateAndRender(true);
       showToast(`총 ${appState.totalPages}페이지에서 ${next.length}개 마디를 탐지했습니다. 필요 시 수동으로 수정하세요!`, 'success');
     }
 
-    // ---------- PDF 업로드 처리 ----------
-    async function handlePdfFile(file) {
-      if (!file || file.type !== 'application/pdf') {
+    // ---------- PDF 바이트로 뷰어 로드 ----------
+    async function loadPdfFromBytes(bytes, totalPagesFallback = 1) {
+      const workerCopy = bytes.slice(0);
+      const pdfDoc = await window.pdfjsLib.getDocument({ data: workerCopy }).promise;
+      appState.pdfDoc = pdfDoc;
+      appState.pdfBytes = new Uint8Array(bytes);
+      appState.mode = 'pdf';
+      appState.pageCanvasCache.clear();
+      appState.totalPages = pdfDoc.numPages || totalPagesFallback;
+      appState.lastSheetBannerMsg = '';
+      await getOrRenderPdfPageCanvas(clamp(appState.currentPage, 1, appState.totalPages));
+      return pdfDoc;
+    }
+
+    // ---------- PDF 업로드 / 기존 악보에 PDF 연결 ----------
+    async function handlePdfFile(file, attachOnly = false) {
+      if (!file || (file.type !== 'application/pdf' && !/\.pdf$/i.test(file.name))) {
         showToast('PDF 파일만 업로드할 수 있습니다.', 'warn');
         return;
       }
@@ -1991,38 +2302,163 @@
       showToast(`"${file.name}" PDF를 불러오는 중...`, 'info');
       try {
         const ab = await file.arrayBuffer();
+        const bytesCopy = new Uint8Array(ab.slice(0));
         const pdfDoc = await window.pdfjsLib.getDocument({ data: ab }).promise;
 
         appState.mode = 'pdf';
-        appState.currentFileName = file.name;
         appState.pdfDoc = pdfDoc;
-        appState.totalPages = pdfDoc.numPages;
-        appState.currentPage = 1;
+        appState.pdfBytes = bytesCopy;
+        appState.pdfDirty = true;
         appState.pageCanvasCache.clear();
         appState.selectedMeasureId = null;
         appState.floatingBarOpen = false;
         appState.lastBatchIds = [];
-        document.getElementById('lblScoreName').textContent = file.name;
+        appState.lastSheetBannerMsg = '';
 
-        // 먼저 1페이지 렌더링
+        if (attachOnly) {
+          if (pdfDoc.numPages !== appState.totalPages) {
+            showToast(`주의: 저장된 페이지 수(${appState.totalPages})와 연결한 PDF 페이지 수(${pdfDoc.numPages})가 다릅니다.`, 'warn', 4500);
+          }
+          appState.totalPages = pdfDoc.numPages;
+          appState.currentPage = 1;
+          await idbSavePdf(scoreFileKey(appState.currentFileName, appState.totalPages), file.name, bytesCopy, '');
+          if (appState.currentDocId) {
+            await idbSavePdf(appState.currentDocId, file.name, bytesCopy, '');
+          }
+          await renderCurrentPage();
+          setDirty(true);
+          updatePdfStatusInModal();
+          showToast('📄 PDF 원본을 연결했습니다! 상단 "💾 저장*"을 누르면 구글 드라이브에도 함께 저장됩니다.', 'success', 4200);
+          return;
+        }
+
+        appState.currentFileName = file.name;
+        appState.currentTitle = file.name;
+        appState.totalPages = pdfDoc.numPages;
+        appState.currentPage = 1;
+        updateHeaderScoreLabel();
+
         await getOrRenderPdfPageCanvas(1);
+        await idbSavePdf(scoreFileKey(file.name, pdfDoc.numPages), file.name, bytesCopy, '');
 
-        // 저장된 동일 파일명 + 페이지수 설정이 있으면 자동 복원!
-        const matched = appState.savedScores.find(s =>
+        // 동일 파일명 + 페이지수 설정이 있으면 자동 복원 (여러 파트 악보가 있으면 현재 선택된 악보 종류 우선)
+        const matches = appState.savedScores.filter(s =>
           s.fileName === file.name && Number(s.totalPages) === Number(pdfDoc.numPages)
         );
+        const preferred = appState.currentInstrument
+          ? matches.find(s => normalizeInstrument(s.instrument) === appState.currentInstrument)
+          : null;
+        const matched = preferred || matches[0] || null;
+
         if (matched) {
           applySavedScoreData(matched, true);
-          showToast(`저장해 둔 "${file.name}"의 마디·기호 설정(${matched.measures.length}마디)을 자동 복원했습니다!`, 'success');
+          appState.pdfBytes = bytesCopy;
+          appState.pdfDirty = !matched.pdfFileId;
+          if (matched.docId) await idbSavePdf(matched.docId, file.name, bytesCopy, matched.pdfFileId || '');
+          setDirty(false);
+          const instLabel = matched.instrument ? ` [${matched.instrument}]` : '';
+          if (matches.length > 1) {
+            const others = matches.map(x => x.instrument || '미지정').join(', ');
+            showToast(`"${file.name}"${instLabel} 설정을 복원했습니다. (총 ${matches.length}개 파트: ${others} — "내 악보"에서 변경 가능)`, 'success', 4800);
+          } else {
+            showToast(`저장해 둔 "${file.name}"${instLabel} 설정(${(matched.measures || []).length}마디)을 복원했습니다!`, 'success');
+          }
         } else {
           appState.currentDocId = null;
+          appState.currentPdfFileId = '';
+          appState.currentPdfSize = 0;
+          syncInstrumentUI();
           await runAutoDetectAllPages();
+          setDirty(true);
         }
         await renderCurrentPage();
+        updatePdfStatusInModal();
       } catch (err) {
         console.error(err);
         showToast('PDF를 읽는 중 오류가 발생했습니다.', 'error');
       }
+    }
+
+    // ---------- 드라이브에서 현재 악보 PDF 원본 내려받기 ----------
+    async function downloadCurrentPdfFromDrive(fileId) {
+      if (!fileId || !window.scoreCloudBridge?.isReady()) {
+        showToast('구글 시트가 연결되지 않아 드라이브 PDF를 받을 수 없습니다.', 'warn');
+        return false;
+      }
+      appState.lastSheetBannerMsg = '☁️ 구글 드라이브에서 PDF 원본을 불러오는 중...';
+      updateSheetModeBanner();
+      const res = await window.scoreCloudBridge.downloadPdf(fileId);
+      if (!res || !res.ok || !res.base64) {
+        const errMsg = res?.error || 'PDF 다운로드 실패';
+        appState.lastSheetBannerMsg = `드라이브 PDF 로드 실패: ${errMsg}`;
+        updateSheetModeBanner();
+        showToast(`PDF 원본 다운로드 실패: ${errMsg}`, 'error', 4500);
+        return false;
+      }
+      try {
+        const bytes = base64ToUint8(res.base64);
+        await loadPdfFromBytes(bytes, appState.totalPages);
+        appState.currentPdfFileId = fileId;
+        appState.currentPdfSize = bytes.length;
+        appState.pdfDirty = false;
+        await idbSavePdf(scoreFileKey(appState.currentFileName, appState.totalPages), res.fileName || appState.currentFileName, bytes, fileId);
+        if (appState.currentDocId) {
+          await idbSavePdf(appState.currentDocId, res.fileName || appState.currentFileName, bytes, fileId);
+        }
+        await renderCurrentPage();
+        updatePdfStatusInModal();
+        showToast(`📄 구글 드라이브에서 "${appState.currentFileName}" 원본 PDF를 불러왔습니다!`, 'success');
+        return true;
+      } catch (err) {
+        console.error(err);
+        appState.lastSheetBannerMsg = '다운로드한 PDF 파일을 여는 중 오류가 발생했습니다.';
+        updateSheetModeBanner();
+        showToast('PDF 파일 디코딩 오류가 발생했습니다.', 'error');
+        return false;
+      }
+    }
+
+    // ---------- 저장된 악보 열기 (로컬 캐시 → 드라이브 PDF 자동 복원) ----------
+    async function openSavedScore(s) {
+      const samePdfLoaded = appState.mode === 'pdf' && appState.pdfDoc &&
+        appState.currentFileName === (s.fileName || s.title) &&
+        Number(appState.totalPages) === Number(s.totalPages || 1);
+
+      applySavedScoreData(s, samePdfLoaded);
+      closeLibraryModal();
+
+      const instTag = s.instrument ? ` [${s.instrument}]` : '';
+      if (samePdfLoaded) {
+        showToast(`"${s.title || s.fileName}"${instTag} 악보를 불러왔습니다!`, 'success');
+        updatePdfStatusInModal();
+        return;
+      }
+
+      const fKey = scoreFileKey(appState.currentFileName, appState.totalPages);
+      let cached = s.docId ? await idbLoadPdf(s.docId) : null;
+      if (!cached) cached = await idbLoadPdf(fKey);
+
+      const cacheFresh = cached && cached.bytes && (!s.pdfFileId || cached.pdfFileId === s.pdfFileId);
+      if (cacheFresh) {
+        try {
+          await loadPdfFromBytes(cached.bytes, appState.totalPages);
+          appState.pdfDirty = !s.pdfFileId;
+          await renderCurrentPage();
+          updatePdfStatusInModal();
+          showToast(`"${s.title || s.fileName}"${instTag} 악보와 PDF 원본을 불러왔습니다!`, 'success');
+          return;
+        } catch (err) {
+          console.warn('캐시 PDF 열기 실패:', err);
+        }
+      }
+
+      if (s.pdfFileId && window.scoreCloudBridge?.isReady()) {
+        const ok = await downloadCurrentPdfFromDrive(s.pdfFileId);
+        if (ok) return;
+      }
+
+      updatePdfStatusInModal();
+      showToast(`"${s.title || s.fileName}"${instTag} 설정을 열었습니다. (PDF 원본 없음 — 상단 배너에서 연결 가능)`, 'info', 4000);
     }
 
     // ---------- 포인터 드래그 / 그리기 / 이동 / 크기조절 / 기호 드래그 ----------
@@ -2062,7 +2498,6 @@
         if (e.button !== 0 && e.pointerType === 'mouse') return;
         const pos = getNormPos(e);
 
-        // 핸들 클릭 (크기 조절)
         const handleEl = e.target.closest('.resize-handle');
         if (handleEl && appState.tool === 'edit') {
           const m = appState.measures.find(x => x.id === handleEl.dataset.id);
@@ -2258,7 +2693,7 @@
             appState.selectedMeasureId = nm.id;
             appState.floatingBarOpen = false;
             appState.lastBatchIds = [nm.id];
-            recalculateAndRender();
+            recalculateAndRender(true);
           }
           return;
         }
@@ -2288,7 +2723,7 @@
             appState.selectedMeasureId = newIds[0];
             appState.floatingBarOpen = false;
             appState.lastBatchIds = newIds;
-            recalculateAndRender();
+            recalculateAndRender(true);
             showToast(`${count}마디를 일괄 생성했습니다! 바로 위 기호 바로 기호를 넣어보세요.`, 'success');
           }
           return;
@@ -2316,7 +2751,7 @@
           }
           appState.selectedMeasureId = hits[0].id;
           appState.floatingBarOpen = false;
-          recalculateAndRender();
+          recalculateAndRender(true);
           return;
         }
 
@@ -2325,7 +2760,7 @@
             appState.refHeight = d.measure.h;
             updateRefHeightLabel();
           }
-          recalculateAndRender();
+          recalculateAndRender(true);
         }
       }
 
@@ -2354,7 +2789,6 @@
       document.getElementById('inspRepeatEnd').checked = !!m.repeatEnd;
       document.getElementById('inspRepeatCount').value = String(m.repeatCount || 2);
 
-      // 반복 회차별 시작 위치 버튼 렌더링
       const passWrap = document.getElementById('inspPlayPassWrap');
       const passList = document.getElementById('inspPlayPassList');
       if (passWrap && passList) {
@@ -2398,13 +2832,13 @@
       const onChange = (id, fn) => {
         const el = document.getElementById(id);
         if (!el) return;
-        el.addEventListener('change', () => { const m = getSel(); if (!m) return; fn(m, el); recalculateAndRender(); });
+        el.addEventListener('change', () => { const m = getSel(); if (!m) return; fn(m, el); recalculateAndRender(true); });
       };
 
       document.getElementById('inspLabel').addEventListener('input', (e) => {
         const m = getSel(); if (!m) return;
         m.label = e.target.value;
-        recalculateAndRender();
+        recalculateAndRender(true);
       });
       onChange('inspRepeatStart', (m, el) => m.repeatStart = el.checked);
       onChange('inspRepeatEnd', (m, el) => m.repeatEnd = el.checked);
@@ -2415,7 +2849,7 @@
           const v = [];
           document.querySelectorAll('.insp-volta').forEach(x => { if (x.checked) v.push(Number(x.dataset.volta)); });
           m.volta = v;
-          recalculateAndRender();
+          recalculateAndRender(true);
         });
       });
       onChange('inspSegno', (m, el) => m.segno = el.checked);
@@ -2434,7 +2868,7 @@
       document.getElementById('btnInspDelete').addEventListener('click', deleteSelectedMeasure);
       document.getElementById('chkIgnoreRepeatsAfterDs').addEventListener('change', (e) => {
         appState.ignoreRepeatsAfterDsDc = e.target.checked;
-        recalculateAndRender();
+        recalculateAndRender(true);
       });
     }
 
@@ -2457,9 +2891,9 @@
         const left = document.createElement('div');
         left.className = 'min-w-0 flex-1';
         const tagStr = step.tags.length > 0 ? ` [${step.tags.join(' ')}]` : '';
-        left.innerHTML = `<div class="font-bold truncate">${i + 1}. 마디 #${step.measureNumber}${tagStr}</div>
+        left.innerHTML = `<div class="font-bold truncate">${i + 1}. 마디 #${step.measureNumber}${escapeHtml(tagStr)}</div>
           <div class="text-[10px] ${step.jumpType && step.jumpType !== 'end' ? 'text-amber-300 font-semibold' : 'text-slate-400'} truncate">
-            ${step.timeSig} · ♩${step.bpm} · ${step.jumpNote || step.reason}
+            ${escapeHtml(step.timeSig)} · ♩${step.bpm} · ${escapeHtml(step.jumpNote || step.reason)}
           </div>`;
 
         const right = document.createElement('div');
@@ -2483,9 +2917,7 @@
         right.appendChild(badge);
         row.appendChild(left);
         row.appendChild(right);
-        row.addEventListener('click', () => {
-          jumpToStep(i);
-        });
+        row.addEventListener('click', () => jumpToStep(i));
         list.appendChild(row);
       });
     }
@@ -2505,7 +2937,7 @@
         if (appState.warnings.length === 0) {
           wEl.innerHTML = '<div class="text-emerald-300 font-semibold">✅ 기호 연결에 문제가 없습니다!</div>';
         } else {
-          wEl.innerHTML = appState.warnings.map(w => `<div class="text-amber-300">⚠️ ${w}</div>`).join('');
+          wEl.innerHTML = appState.warnings.map(w => `<div class="text-amber-300">⚠️ ${escapeHtml(w)}</div>`).join('');
         }
       }
     }
@@ -2762,7 +3194,7 @@
         return;
       }
       if (appState.mode !== 'pdf' || !appState.pdfDoc) {
-        showToast('PDF 악보 업로드 상태에서 AI 기호 분석을 실행할 수 있습니다.', 'info');
+        showToast('PDF 악보 원본이 로드된 상태에서 AI 기호 분석을 실행할 수 있습니다.', 'info');
         return;
       }
 
@@ -2859,7 +3291,7 @@
             applied++;
           });
         }
-        recalculateAndRender();
+        recalculateAndRender(true);
         showToast(`✨ AI가 ${applied}개 마디에 기호를 반영했습니다! 확인 후 필요 시 수정하세요.`, 'success');
       } catch (err) {
         console.error(err);
@@ -2867,7 +3299,7 @@
       }
     }
 
-    // ---------- 저장 / 라이브러리 / 동기화 / JSON 백업 ----------
+    // ---------- 저장 / 라이브러리 / 악보 종류 필터 / JSON 백업 ----------
     function loadLocalScoresFromStorage() {
       try {
         const raw = localStorage.getItem(LOCAL_SCORES_KEY);
@@ -2883,10 +3315,11 @@
       } catch (_) {}
     }
 
-    function buildCurrentPayload(customTitle) {
+    function buildCurrentPayload(customTitle, customInstrument) {
+      const inst = normalizeInstrument(customInstrument !== undefined ? customInstrument : appState.currentInstrument);
       return {
-        syncCode: appState.syncCode,
-        title: (customTitle || appState.currentFileName || '내 악보').trim(),
+        instrument: inst,
+        title: (customTitle || appState.currentTitle || appState.currentFileName || '내 악보').trim(),
         fileName: appState.currentFileName || '내 악보',
         totalPages: appState.totalPages,
         pageAspects: appState.pageAspects,
@@ -2902,7 +3335,11 @@
     function applySavedScoreData(data, keepCurrentPdf = false) {
       stopPlayback();
       appState.currentDocId = data.docId || null;
+      appState.currentPdfFileId = data.pdfFileId || '';
+      appState.currentPdfSize = Number(data.pdfSize || 0);
       appState.currentFileName = data.fileName || data.title || '내 악보';
+      appState.currentTitle = data.title || appState.currentFileName;
+      appState.currentInstrument = normalizeInstrument(data.instrument || '');
       appState.totalPages = Number(data.totalPages) || 1;
       appState.pageAspects = data.pageAspects || {};
       appState.bpm = Number(data.bpm) || 108;
@@ -2914,58 +3351,177 @@
       appState.floatingBarOpen = false;
       appState.lastBatchIds = [];
       appState.currentPage = 1;
+      appState.lastSheetBannerMsg = '';
 
       document.getElementById('inpBpm').value = String(appState.bpm);
       document.getElementById('chkIgnoreRepeatsAfterDs').checked = appState.ignoreRepeatsAfterDsDc;
-      document.getElementById('lblScoreName').textContent = data.title || appState.currentFileName;
+      syncInstrumentUI();
       updateRefHeightLabel();
+      setDirty(false);
 
       if (!keepCurrentPdf) {
-        // 원본 PDF가 없다면 모바일/원격용 시트 뷰어 모드로 열기
         appState.mode = 'sheet';
         appState.pdfDoc = null;
+        appState.pdfBytes = null;
+        appState.pdfDirty = false;
         appState.pageCanvasCache.clear();
       }
       renderCurrentPage();
-      recalculateAndRender();
+      recalculateAndRender(false);
     }
 
     function mergeAndRenderSavedScores() {
       const map = new Map();
-      // 로컬 백업 먼저
       appState.localScores.forEach(s => {
-        const key = `${s.docId || s.fileName + '_' + s.totalPages}`;
-        map.set(key, { ...s, source: 'local' });
+        const inst = normalizeInstrument(s.instrument || '');
+        const isRealCloudId = s.docId && !String(s.docId).startsWith('local_');
+        const key = isRealCloudId ? `id:${s.docId}` : `f:${s.fileName}:${s.totalPages}:${inst}`;
+        map.set(key, { ...s, instrument: inst, source: 'local' });
       });
-      // 구글 시트 동기화 데이터로 덮어쓰기(최신 우선)
       appState.sharedScores.forEach(s => {
-        const key = `${s.docId || s.fileName + '_' + s.totalPages}`;
-        map.set(key, { ...s, source: 'cloud' });
+        const inst = normalizeInstrument(s.instrument || '');
+        const key = s.docId ? `id:${s.docId}` : `f:${s.fileName}:${s.totalPages}:${inst}`;
+        const legacyKey = `f:${s.fileName}:${s.totalPages}:${inst}`;
+        if (map.has(legacyKey)) map.delete(legacyKey);
+        map.set(key, { ...s, instrument: inst, source: 'cloud' });
       });
       appState.savedScores = Array.from(map.values()).sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+      renderSheetNoticeBanner();
+      renderInstrumentFilterBar();
       renderSavedScoresList();
+    }
+
+    function renderSheetNoticeBanner() {
+      const box = document.getElementById('syncMismatchBanner');
+      if (!box) return;
+      if (!window.scoreCloudBridge?.isReady()) {
+        box.classList.add('hidden');
+        return;
+      }
+      if (appState.isOldAppsScript || appState.needsInstrumentSchemaUpgrade) {
+        box.classList.remove('hidden');
+        box.innerHTML = `<div>⚠️ 현재 연결된 웹 앱이 <strong>이전 버전 Apps Script</strong>입니다. <code>apps_script_code.txt</code> 최신 코드로 교체한 뒤 <strong>배포 → 배포 관리 → 수정 → 새 버전</strong>으로 재배포해 주세요. (악보 종류 <code>건반·신디·베이스·드럼·기타</code> 시트 컬럼 저장 & PDF 원본 저장 활성화)</div>`;
+        return;
+      }
+      if (appState.lastSheetTotalRows === 0) {
+        box.classList.remove('hidden');
+        box.innerHTML = `<div>📭 구글 시트(<strong>${escapeHtml(appState.lastSheetName || 'ScoreFlowDB')}</strong>)가 현재 <strong>비어 있습니다 (0행)</strong>. 악보를 연 뒤 악보 종류를 고르고 <strong>💾 저장</strong> 버튼을 눌러주세요.</div>`;
+        return;
+      }
+      box.classList.add('hidden');
+    }
+
+    function renderInstrumentFilterBar() {
+      const bar = document.getElementById('instrumentFilterBar');
+      if (!bar) return;
+      const counts = { all: appState.savedScores.length, '__none__': 0 };
+      INSTRUMENTS.forEach(it => { counts[it.value] = 0; });
+      appState.savedScores.forEach(s => {
+        if (s.instrument && INSTRUMENT_MAP[s.instrument]) counts[s.instrument]++;
+        else counts['__none__']++;
+      });
+
+      const items = [
+        { key: 'all', label: '전체', activeClass: 'bg-slate-200 text-slate-950 border-white', idleClass: 'bg-slate-950 text-slate-300 border-slate-700 hover:bg-slate-800' },
+        ...INSTRUMENTS.map(it => ({
+          key: it.value,
+          label: `${it.emoji} ${it.label}`,
+          activeClass: it.activeClass,
+          idleClass: 'bg-slate-950 text-slate-300 border-slate-700 hover:bg-slate-800',
+        })),
+      ];
+      if (counts['__none__'] > 0) {
+        items.push({
+          key: '__none__',
+          label: '미지정',
+          activeClass: 'bg-slate-600 text-white border-slate-400',
+          idleClass: 'bg-slate-950 text-slate-400 border-slate-700 hover:bg-slate-800',
+        });
+      }
+
+      if (appState.libraryInstrumentFilter === '__none__' && counts['__none__'] === 0) {
+        appState.libraryInstrumentFilter = 'all';
+      }
+
+      bar.innerHTML = '';
+      items.forEach(it => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        const active = appState.libraryInstrumentFilter === it.key;
+        btn.className = `px-2.5 py-1 rounded-full border text-[11px] font-bold transition ${active ? it.activeClass : it.idleClass}`;
+        btn.textContent = `${it.label} (${counts[it.key] || 0})`;
+        btn.addEventListener('click', () => {
+          appState.libraryInstrumentFilter = it.key;
+          renderInstrumentFilterBar();
+          renderSavedScoresList();
+        });
+        bar.appendChild(btn);
+      });
     }
 
     function renderSavedScoresList() {
       const list = document.getElementById('savedScoresList');
+      const countEl = document.getElementById('lblSavedCount');
       if (!list) return;
+
+      const filter = appState.libraryInstrumentFilter;
+      const filtered = appState.savedScores.filter(s => {
+        if (filter === 'all') return true;
+        if (filter === '__none__') return !s.instrument;
+        return s.instrument === filter;
+      });
+
+      if (countEl) {
+        countEl.textContent = filter === 'all'
+          ? `전체 ${appState.savedScores.length}개`
+          : `${filter === '__none__' ? '미지정' : filter} ${filtered.length} / 전체 ${appState.savedScores.length}개`;
+      }
+
       if (appState.savedScores.length === 0) {
-        list.innerHTML = '<div class="text-xs text-slate-500 text-center py-4 bg-slate-950 rounded-xl border border-slate-800">저장된 악보가 없습니다.</div>';
+        list.innerHTML = '<div class="text-xs text-slate-500 text-center py-4 bg-slate-950 rounded-xl border border-slate-800">저장된 악보가 아직 없습니다.</div>';
         return;
       }
+      if (filtered.length === 0) {
+        list.innerHTML = `<div class="text-xs text-slate-400 text-center py-4 bg-slate-950 rounded-xl border border-slate-800 space-y-2">
+          <div>선택한 악보 종류(<strong>${escapeHtml(filter === '__none__' ? '미지정' : filter)}</strong>)에 저장된 악보가 없습니다.</div>
+          <button id="btnResetInstFilter" type="button" class="px-3 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-sky-300 text-[11px] font-bold">전체 악보 보기</button>
+        </div>`;
+        const rb = document.getElementById('btnResetInstFilter');
+        if (rb) rb.addEventListener('click', () => {
+          appState.libraryInstrumentFilter = 'all';
+          renderInstrumentFilterBar();
+          renderSavedScoresList();
+        });
+        return;
+      }
+
       list.innerHTML = '';
-      appState.savedScores.forEach(s => {
+      filtered.forEach(s => {
         const row = document.createElement('div');
         row.className = 'p-3 rounded-xl bg-slate-950 border border-slate-800 flex items-center justify-between gap-2';
         const dStr = s.updatedAt ? new Date(s.updatedAt).toLocaleString('ko-KR', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '';
-        const badge = s.source === 'cloud'
+        const srcBadge = s.source === 'cloud'
           ? '<span class="px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 text-[10px] font-bold">시트</span>'
           : '<span class="px-1.5 py-0.5 rounded bg-slate-800 text-slate-400 text-[10px] font-bold">로컬</span>';
 
+        const instMeta = INSTRUMENT_MAP[s.instrument];
+        const instBadge = instMeta
+          ? `<span class="px-1.5 py-0.5 rounded border text-[10px] font-bold ${instMeta.badgeClass}">${instMeta.emoji} ${escapeHtml(instMeta.label)}</span>`
+          : '<span class="px-1.5 py-0.5 rounded border border-slate-700 bg-slate-900 text-slate-500 text-[10px] font-semibold">미지정</span>';
+
+        const fKey = scoreFileKey(s.fileName || s.title, s.totalPages || 1);
+        const hasLocalPdf = (s.docId && appState.cachedPdfKeys.has(s.docId)) || appState.cachedPdfKeys.has(fKey);
+        let pdfBadge = '<span class="px-1.5 py-0.5 rounded bg-slate-800 text-slate-500 text-[10px]">시트뷰만</span>';
+        if (s.pdfFileId) {
+          pdfBadge = '<span class="px-1.5 py-0.5 rounded bg-sky-500/20 text-sky-300 text-[10px] font-bold">PDF 원본</span>';
+        } else if (hasLocalPdf) {
+          pdfBadge = '<span class="px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 text-[10px] font-bold">로컬PDF</span>';
+        }
+
         const info = document.createElement('div');
         info.className = 'min-w-0';
-        info.innerHTML = `<div class="flex items-center gap-1.5">${badge}<span class="text-xs font-bold text-white truncate">${s.title || s.fileName}</span></div>
-          <div class="text-[10px] text-slate-400 mt-0.5">${s.totalPages || 1}페이지 · ${(s.measures || []).length}마디 · ♩${s.bpm || 108} · ${dStr}</div>`;
+        info.innerHTML = `<div class="flex items-center gap-1.5 flex-wrap">${srcBadge}${instBadge}${pdfBadge}<span class="text-xs font-bold text-white truncate">${escapeHtml(s.title || s.fileName)}</span></div>
+          <div class="text-[10px] text-slate-400 mt-0.5">${Number(s.totalPages || 1)}페이지 · ${(s.measures || []).length}마디 · ♩${s.bpm || 108} · ${escapeHtml(dStr)}</div>`;
 
         const actions = document.createElement('div');
         actions.className = 'flex items-center gap-1.5 shrink-0';
@@ -2973,24 +3529,38 @@
         btnOpen.type = 'button';
         btnOpen.className = 'px-2.5 py-1 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-[11px] font-bold';
         btnOpen.textContent = '열기';
-        btnOpen.addEventListener('click', () => {
-          const samePdfLoaded = appState.mode === 'pdf' && appState.pdfDoc && appState.currentFileName === s.fileName;
-          applySavedScoreData(s, samePdfLoaded);
-          closeLibraryModal();
-          showToast(`"${s.title || s.fileName}" 악보를 불러왔습니다!`, 'success');
-        });
+        btnOpen.addEventListener('click', () => openSavedScore(s));
 
         const btnDel = document.createElement('button');
         btnDel.type = 'button';
         btnDel.className = 'px-2 py-1 rounded-lg bg-slate-800 hover:bg-rose-700 text-slate-300 text-[11px] font-bold';
         btnDel.textContent = '삭제';
         btnDel.addEventListener('click', async () => {
-          if (s.source === 'cloud' && window.scoreCloudBridge && window.scoreCloudBridge.isReady() && s.docId) {
+          if (s.source === 'cloud' && window.scoreCloudBridge?.isReady() && s.docId) {
             await window.scoreCloudBridge.deleteScore(s.docId);
           }
-          appState.localScores = appState.localScores.filter(x => !(x.fileName === s.fileName && x.totalPages === s.totalPages && (x.docId || '') === (s.docId || '')));
+          appState.localScores = appState.localScores.filter(x => !(
+            x.fileName === s.fileName &&
+            Number(x.totalPages) === Number(s.totalPages) &&
+            normalizeInstrument(x.instrument || '') === normalizeInstrument(s.instrument || '') &&
+            (x.docId || '') === (s.docId || '')
+          ));
           persistLocalScores();
+          if (s.docId) await idbDeletePdf(s.docId);
+
+          // 같은 PDF를 다른 악보 종류(예: 기타, 베이스)에서도 쓰고 있지 않을 때만 공통 캐시 삭제
+          const stillUsed = [...appState.localScores, ...appState.sharedScores].some(x =>
+            x.docId !== s.docId && x.fileName === s.fileName && Number(x.totalPages) === Number(s.totalPages)
+          );
+          if (!stillUsed) await idbDeletePdf(fKey);
+
+          if (appState.currentDocId === s.docId) {
+            appState.currentDocId = null;
+            appState.currentPdfFileId = '';
+            appState.currentPdfSize = 0;
+          }
           mergeAndRenderSavedScores();
+          updatePdfStatusInModal();
         });
 
         actions.appendChild(btnOpen);
@@ -3001,71 +3571,152 @@
       });
     }
 
-    async function saveCurrentScore(customTitle) {
-      const payload = buildCurrentPayload(customTitle);
+    async function uploadPdfOnlyForCurrentScore() {
+      if (!window.scoreCloudBridge?.isReady()) {
+        showToast('먼저 구글 시트 웹 앱 주소를 연결해 주세요.', 'warn');
+        return;
+      }
+      if (!appState.currentDocId || String(appState.currentDocId).startsWith('local_')) {
+        showToast('먼저 "현재 악보 저장"으로 시트에 행을 만든 뒤 PDF를 업로드해 주세요.', 'warn');
+        return;
+      }
+      if (!appState.pdfBytes || appState.pdfBytes.length === 0) {
+        showToast('업로드할 PDF 원본이 열려 있지 않습니다.', 'warn');
+        return;
+      }
+      if (appState.pdfBytes.length > MAX_DRIVE_PDF_BYTES) {
+        showToast(`PDF 용량(${formatBytes(appState.pdfBytes.length)})이 12MB를 초과해 드라이브 직접 업로드를 건너뜁니다. (로컬 캐시에는 보관됨)`, 'warn', 4500);
+        return;
+      }
+      showToast(`☁️ PDF 원본(${formatBytes(appState.pdfBytes.length)})을 구글 드라이브에 업로드 중...`, 'info', 4000);
+      const pdfRes = await window.scoreCloudBridge.savePdf(appState.currentDocId, appState.currentFileName, appState.pdfBytes);
+      if (pdfRes && pdfRes.ok) {
+        appState.currentPdfFileId = pdfRes.pdfFileId || '';
+        appState.currentPdfSize = Number(pdfRes.pdfSize || appState.pdfBytes.length);
+        appState.pdfDirty = false;
+        await idbSavePdf(appState.currentDocId, appState.currentFileName, appState.pdfBytes, appState.currentPdfFileId);
+        await idbSavePdf(scoreFileKey(appState.currentFileName, appState.totalPages), appState.currentFileName, appState.pdfBytes, appState.currentPdfFileId);
+        updatePdfStatusInModal();
+        showToast(`☁️ 드라이브(${pdfRes.folderName || 'ScoreFlowPDFs'})에 PDF 원본 업로드 완료!`, 'success', 4000);
+      }
+    }
 
-      // 1) 항상 브라우저 localStorage에도 즉시 백업
-      const localIdx = appState.localScores.findIndex(x => x.fileName === payload.fileName && x.totalPages === payload.totalPages);
-      const localEntry = { ...payload, docId: appState.currentDocId || ('local_' + Date.now()) };
+    async function saveCurrentScore(customTitle, customInstrument) {
+      const chosenInst = normalizeInstrument(customInstrument !== undefined ? customInstrument : appState.currentInstrument);
+      appState.currentInstrument = chosenInst;
+      const payload = buildCurrentPayload(customTitle, chosenInst);
+      appState.currentTitle = payload.title;
+      syncInstrumentUI();
+
+      const saveWithPdf = document.getElementById('chkSaveWithPdf')?.checked !== false;
+
+      // 1) 브라우저 localStorage + IndexedDB 캐시 백업
+      const fKey = scoreFileKey(payload.fileName, payload.totalPages);
+      if (appState.pdfBytes && appState.pdfBytes.length > 0) {
+        await idbSavePdf(fKey, payload.fileName, appState.pdfBytes, appState.currentPdfFileId || '');
+      }
+
+      const localIdx = appState.localScores.findIndex(x =>
+        (appState.currentDocId && x.docId === appState.currentDocId) ||
+        (!appState.currentDocId && x.fileName === payload.fileName && Number(x.totalPages) === Number(payload.totalPages) && normalizeInstrument(x.instrument || '') === chosenInst)
+      );
+      const localEntry = {
+        ...payload,
+        docId: appState.currentDocId || ('local_' + Date.now()),
+        pdfFileId: appState.currentPdfFileId || '',
+        pdfSize: appState.currentPdfSize || 0,
+      };
       if (localIdx >= 0) appState.localScores[localIdx] = localEntry;
       else appState.localScores.unshift(localEntry);
       persistLocalScores();
 
-      // 2) 구글 스프레드시트 DB가 연결되어 있으면 클라우드에도 저장
+      const instText = chosenInst ? ` [${chosenInst}]` : '';
+      const emptyInstTip = !chosenInst ? ' (드롭다운에서 건반·신디·베이스·드럼·기타를 지정할 수 있어요)' : '';
+
+      // 2) 구글 스프레드시트 저장
       if (window.scoreCloudBridge && window.scoreCloudBridge.isReady()) {
-        const savedId = await window.scoreCloudBridge.saveScore(payload, appState.currentDocId);
-        if (savedId) {
-          appState.currentDocId = savedId;
-          showToast(`📊 구글 시트 + 브라우저에 "${payload.title}" 저장 완료!`, 'success');
+        const saved = await window.scoreCloudBridge.saveScore(payload, appState.currentDocId);
+        if (!saved || !saved.ok) {
+          mergeAndRenderSavedScores();
+          return;
         }
+        appState.currentDocId = saved.docId;
+        if (saved.pdfFileId) {
+          appState.currentPdfFileId = saved.pdfFileId;
+          appState.currentPdfSize = Number(saved.pdfSize || 0);
+        }
+
+        // 구버전 Apps Script가 instrument 필드를 버리는지 감지
+        if (saved.schemaVersion !== 2 && chosenInst) {
+          appState.needsInstrumentSchemaUpgrade = true;
+          setCloudDiagBox(
+            `⚠️ 악보 데이터는 저장되었지만, 현재 배포된 <strong>구버전 Apps Script</strong>가 악보 종류(<code>${escapeHtml(chosenInst)}</code>) 컬럼을 저장하지 못합니다.<br/><code>apps_script_code.txt</code> 최신 코드로 교체 후 <strong>배포 → 배포 관리 → 수정 → 새 버전</strong>으로 재배포해 주세요.`,
+            'warn'
+          );
+        } else if (saved.schemaVersion === 2) {
+          appState.needsInstrumentSchemaUpgrade = false;
+        }
+
+        const idx2 = appState.localScores.findIndex(x => x.docId === localEntry.docId);
+        if (idx2 >= 0) appState.localScores[idx2].docId = saved.docId;
+        persistLocalScores();
+
+        // 3) PDF 원본 업로드
+        let pdfUploadedMsg = '';
+        if (saveWithPdf && appState.pdfBytes && appState.pdfBytes.length > 0 && (appState.pdfDirty || !appState.currentPdfFileId)) {
+          if (appState.pdfBytes.length > MAX_DRIVE_PDF_BYTES) {
+            showToast(`시트 저장은 완료! 다만 PDF 용량(${formatBytes(appState.pdfBytes.length)})이 12MB를 넘어 드라이브 업로드는 건너뛰었습니다.`, 'warn', 5000);
+          } else {
+            showToast(`시트 저장 완료! PDF 원본(${formatBytes(appState.pdfBytes.length)})을 드라이브에 업로드 중...`, 'info', 3500);
+            const pdfRes = await window.scoreCloudBridge.savePdf(saved.docId, payload.fileName, appState.pdfBytes);
+            if (pdfRes && pdfRes.ok) {
+              appState.currentPdfFileId = pdfRes.pdfFileId || '';
+              appState.currentPdfSize = Number(pdfRes.pdfSize || appState.pdfBytes.length);
+              appState.pdfDirty = false;
+              await idbSavePdf(saved.docId, payload.fileName, appState.pdfBytes, appState.currentPdfFileId);
+              await idbSavePdf(fKey, payload.fileName, appState.pdfBytes, appState.currentPdfFileId);
+              if (idx2 >= 0) {
+                appState.localScores[idx2].pdfFileId = appState.currentPdfFileId;
+                appState.localScores[idx2].pdfSize = appState.currentPdfSize;
+                persistLocalScores();
+              }
+              pdfUploadedMsg = ' + 드라이브 PDF 원본';
+            }
+          }
+        } else if (appState.pdfBytes && appState.currentPdfFileId) {
+          await idbSavePdf(saved.docId, payload.fileName, appState.pdfBytes, appState.currentPdfFileId);
+        }
+
+        const rowHint = saved.rowNumber ? `${saved.sheetName || 'ScoreFlowDB'} ${saved.rowNumber}행` : '구글 시트';
+        setDirty(false);
+        updatePdfStatusInModal();
+        showToast(`📊 ${rowHint}에 "${payload.title}"${instText}${pdfUploadedMsg} 저장 완료!${emptyInstTip}`, 'success', 4200);
       } else {
-        showToast(`브라우저에 "${payload.title}" 저장 완료! (모바일 동기화는 "내 악보"에서 구글 시트를 연결하세요)`, 'success');
+        setDirty(false);
+        updatePdfStatusInModal();
+        showToast(`브라우저에 "${payload.title}"${instText} 저장됨! (다른 기기와 공유하려면 "내 악보"에서 구글 시트를 연결하세요)`, 'warn', 4500);
       }
       mergeAndRenderSavedScores();
-    }
-
-    function setSyncCode(raw, showNotification = true) {
-      const normalized = normalizeSyncCode(raw);
-      if (!normalized) {
-        showToast('영문·숫자로 된 동기화 코드를 입력해 주세요.', 'warn');
-        return;
-      }
-      appState.syncCode = normalized;
-      const inp = document.getElementById('inpSyncCode');
-      if (inp) inp.value = normalized;
-
-      try {
-        const url = new URL(window.location.href);
-        url.searchParams.set('sync', normalized);
-        window.history.replaceState({}, '', url.toString());
-      } catch (_) {}
-      try { localStorage.setItem('scoreflow_sync_code', normalized); } catch (_) {}
-
-      mergeAndRenderSavedScores();
-      if (window.scoreCloudBridge && window.scoreCloudBridge.isReady()) {
-        window.scoreCloudBridge.fetchScores();
-      }
-      if (showNotification) {
-        showToast(`📱 동기화 코드 [${normalized}]에 연결되었습니다!`, 'success');
-      }
     }
 
     function copyMobileSyncLink() {
-      if (!appState.syncCode) setSyncCode(generateDefaultSyncCode(), false);
+      if (!appState.sheetWebAppUrl) {
+        showToast('먼저 구글 스프레드시트 DB 주소를 입력하고 연결해 주세요.', 'warn');
+        return;
+      }
       let shareUrl = '';
       try {
         const url = new URL(window.location.href);
-        url.searchParams.set('sync', appState.syncCode);
-        if (appState.sheetWebAppUrl) url.searchParams.set('db', appState.sheetWebAppUrl);
+        url.searchParams.delete('sync');
+        url.searchParams.set('db', appState.sheetWebAppUrl);
         shareUrl = url.toString();
       } catch (_) {
-        const dbPart = appState.sheetWebAppUrl ? `&db=${encodeURIComponent(appState.sheetWebAppUrl)}` : '';
-        shareUrl = `${window.location.origin}${window.location.pathname}?sync=${encodeURIComponent(appState.syncCode)}${dbPart}`;
+        shareUrl = `${window.location.origin}${window.location.pathname}?db=${encodeURIComponent(appState.sheetWebAppUrl)}`;
       }
 
       if (navigator.clipboard && navigator.clipboard.writeText) {
         navigator.clipboard.writeText(shareUrl)
-          .then(() => showToast(`🔗 모바일 연결 링크가 복사되었습니다! (코드: ${appState.syncCode})`, 'success'))
+          .then(() => showToast('🔗 모바일 연결 링크가 복사되었습니다! 모바일에서 열면 저장된 모든 악보가 바로 보입니다.', 'success', 4000))
           .catch(() => fallbackCopy(shareUrl));
       } else {
         fallbackCopy(shareUrl);
@@ -3081,31 +3732,33 @@
       ta.select();
       try {
         document.execCommand('copy');
-        showToast(`🔗 모바일 연결 링크가 복사되었습니다! (코드: ${appState.syncCode})`, 'success');
+        showToast('🔗 모바일 연결 링크가 복사되었습니다!', 'success');
       } catch (_) {
-        showToast(`모바일에서 동기화 코드 [${appState.syncCode}]를 직접 입력해 주세요.`, 'info');
+        showToast('모바일에서 구글 시트 웹 앱 주소를 직접 붙여넣어 연결해 주세요.', 'info');
       }
       ta.remove();
     }
 
     function exportCurrentScoreJson() {
-      const payload = buildCurrentPayload(appState.currentFileName);
+      const payload = buildCurrentPayload(appState.currentTitle || appState.currentFileName, appState.currentInstrument);
       const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `${(payload.fileName || 'score').replace(/\.pdf$/i, '')}_scoreflow.json`;
+      const instSuffix = payload.instrument ? `_${payload.instrument}` : '';
+      a.download = `${(payload.fileName || 'score').replace(/\.pdf$/i, '')}${instSuffix}_scoreflow.json`;
       a.click();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
       showToast('설정 파일(.json)을 다운로드했습니다.', 'success');
     }
 
     function openLibraryModal() {
-      document.getElementById('inpSaveTitle').value = appState.currentFileName || '내 악보';
-      document.getElementById('inpSyncCode').value = appState.syncCode || '';
+      document.getElementById('inpSaveTitle').value = appState.currentTitle || appState.currentFileName || '내 악보';
+      document.getElementById('selSaveInstrument').value = normalizeInstrument(appState.currentInstrument);
       document.getElementById('inpSheetUrl').value = appState.sheetWebAppUrl || '';
       document.getElementById('savedScoresModal').classList.remove('hidden');
-      mergeAndRenderSavedScores();
+      updatePdfStatusInModal();
+      idbRefreshKeys().then(() => mergeAndRenderSavedScores());
       if (window.scoreCloudBridge && window.scoreCloudBridge.isReady()) {
         window.scoreCloudBridge.fetchScores(false);
       }
@@ -3151,13 +3804,31 @@
     // ---------- 초기화 ----------
     function initApp() {
       loadLocalScoresFromStorage();
+      idbRefreshKeys();
+
+      // 미저장 상태에서 창 닫기 경고
+      window.addEventListener('beforeunload', (e) => {
+        if (appState.hasUnsavedChanges) {
+          e.preventDefault();
+          e.returnValue = '';
+        }
+      });
+
+      // 악보 종류 드롭다운(헤더 ↔ 저장 모달 실시간 동기화)
+      const onInstChange = (e) => {
+        appState.currentInstrument = normalizeInstrument(e.target.value);
+        syncInstrumentUI();
+        setDirty(true);
+      };
+      document.getElementById('selHeaderInstrument').addEventListener('change', onInstChange);
+      document.getElementById('selSaveInstrument').addEventListener('change', onInstChange);
 
       // 상단 컨트롤
       document.getElementById('inpBpm').addEventListener('change', (e) => {
         const v = clamp(Number(e.target.value) || 108, 20, 320);
         appState.bpm = v;
         e.target.value = String(v);
-        recalculateAndRender();
+        recalculateAndRender(true);
       });
       document.getElementById('btnPlayPause').addEventListener('click', () => {
         if (appState.isPlaying) pausePlayback();
@@ -3170,18 +3841,29 @@
         e.currentTarget.classList.toggle('opacity-50', !appState.metronomeEnabled);
       });
 
-      // 빠른 기호 바의 "여기서부터 연주" 버튼
       document.getElementById('btnQuickPlayFrom').addEventListener('click', () => {
         if (appState.selectedMeasureId) playFromMeasure(appState.selectedMeasureId);
       });
 
-      // PDF 열기 & 드래그 앤 드롭 & 빈 여백 클릭 시 팝업/선택 닫기
+      // PDF 열기 & 기존 악보에 PDF 원본 연결
       document.getElementById('btnUploadPdf').addEventListener('click', () => document.getElementById('inpPdfFile').click());
       document.getElementById('inpPdfFile').addEventListener('change', (e) => {
         const file = e.target.files?.[0];
-        if (file) handlePdfFile(file);
+        if (file) handlePdfFile(file, false);
         e.target.value = '';
       });
+      document.getElementById('btnSheetAttachPdf').addEventListener('click', () => document.getElementById('inpAttachPdfFile').click());
+      document.getElementById('inpAttachPdfFile').addEventListener('change', (e) => {
+        const file = e.target.files?.[0];
+        if (file) handlePdfFile(file, true);
+        e.target.value = '';
+      });
+      document.getElementById('btnSheetDownloadPdf').addEventListener('click', () => {
+        if (appState.currentPdfFileId) {
+          downloadCurrentPdfFromDrive(appState.currentPdfFileId);
+        }
+      });
+
       const vp = document.getElementById('canvasViewport');
       vp.addEventListener('pointerdown', (e) => {
         if (e.target === vp && (appState.selectedMeasureId || appState.floatingBarOpen)) {
@@ -3194,11 +3876,14 @@
         e.preventDefault();
         vp.classList.remove('is-file-dragover');
         const file = e.dataTransfer?.files?.[0];
-        if (file) handlePdfFile(file);
+        if (file) handlePdfFile(file, appState.mode === 'sheet');
       });
 
-      // 저장 & 라이브러리
-      document.getElementById('btnSaveScore').addEventListener('click', () => saveCurrentScore(appState.currentFileName));
+      // 저장 & 라이브러리 & 시트 진단
+      document.getElementById('btnSaveScore').addEventListener('click', () => {
+        const inst = document.getElementById('selHeaderInstrument').value;
+        saveCurrentScore(appState.currentTitle || appState.currentFileName, inst);
+      });
       document.getElementById('btnOpenLibrary').addEventListener('click', openLibraryModal);
       document.getElementById('btnCloseLibrary').addEventListener('click', closeLibraryModal);
       document.getElementById('savedScoresModal').addEventListener('click', (e) => {
@@ -3206,11 +3891,20 @@
       });
       document.getElementById('btnModalSave').addEventListener('click', () => {
         const title = document.getElementById('inpSaveTitle').value.trim() || appState.currentFileName;
-        saveCurrentScore(title);
+        const inst = document.getElementById('selSaveInstrument').value;
+        saveCurrentScore(title, inst);
       });
+      document.getElementById('btnUploadPdfOnly').addEventListener('click', uploadPdfOnlyForCurrentScore);
       document.getElementById('btnConnectSheet').addEventListener('click', () => {
         const rawUrl = document.getElementById('inpSheetUrl').value.trim();
         if (window.scoreCloudBridge) window.scoreCloudBridge.setSheetUrl(rawUrl, true);
+      });
+      document.getElementById('btnPingCloud').addEventListener('click', () => {
+        if (window.scoreCloudBridge && window.scoreCloudBridge.isReady()) {
+          window.scoreCloudBridge.pingCloud();
+        } else {
+          setCloudDiagBox('⚠️ 먼저 위에 <code>https://script.google.com/macros/s/.../exec</code> 주소를 입력하고 <strong>연결</strong>을 눌러주세요.', 'warn');
+        }
       });
       document.getElementById('btnRefreshCloud').addEventListener('click', () => {
         if (window.scoreCloudBridge && window.scoreCloudBridge.isReady()) {
@@ -3218,9 +3912,6 @@
         } else {
           showToast('먼저 구글 스프레드시트 웹 앱 주소를 연결해 주세요.', 'warn');
         }
-      });
-      document.getElementById('btnApplySyncCode').addEventListener('click', () => {
-        setSyncCode(document.getElementById('inpSyncCode').value, true);
       });
       document.getElementById('btnCopySyncLink').addEventListener('click', copyMobileSyncLink);
       document.getElementById('btnExportJson').addEventListener('click', exportCurrentScoreJson);
@@ -3230,9 +3921,7 @@
         if (!file) return;
         try {
           const parsed = JSON.parse(await file.text());
-          const samePdf = appState.mode === 'pdf' && appState.pdfDoc && appState.currentFileName === parsed.fileName;
-          applySavedScoreData(parsed, samePdf);
-          closeLibraryModal();
+          await openSavedScore(parsed);
           showToast('JSON 설정 파일을 불러왔습니다!', 'success');
         } catch (_) {
           showToast('올바른 JSON 설정 파일이 아닙니다.', 'error');
@@ -3282,7 +3971,7 @@
         appState.selectedMeasureId = null;
         appState.floatingBarOpen = false;
         appState.lastBatchIds = [];
-        recalculateAndRender();
+        recalculateAndRender(true);
         showToast(`${appState.currentPage}페이지 마디를 모두 비웠습니다.`, 'info');
       });
 
@@ -3325,7 +4014,6 @@
         renderCurrentPage();
       });
 
-      // 윈도우 리사이즈 시 플로팅 바 재정렬
       window.addEventListener('resize', () => updateFloatingSymbolBar());
 
       // 단축키
@@ -3360,35 +4048,23 @@
       bindInspectorEvents();
       setupCanvasInteractions();
 
-      // URL 파라미터(?sync=코드&db=시트주소) 또는 localStorage 복원
       const urlParams = new URLSearchParams(window.location.search);
-      const urlSync = normalizeSyncCode(urlParams.get('sync'));
-      let savedSync = '';
-      try { savedSync = normalizeSyncCode(localStorage.getItem('scoreflow_sync_code')); } catch (_) {}
-
-      appState.syncCode = urlSync || savedSync || generateDefaultSyncCode();
-      document.getElementById('inpSyncCode').value = appState.syncCode;
-
       if (window.scoreCloudBridge) {
         window.scoreCloudBridge.initFromParams(urlParams.get('db'));
       }
 
       loadDemoScore();
       mergeAndRenderSavedScores();
-
-      if (urlSync) {
-        showToast(`📱 동기화 코드 [${urlSync}]로 연결되었습니다. 상단 "📚 내 악보"에서 악보를 열어보세요!`, 'info');
-      }
     }
 
     window.addEventListener('DOMContentLoaded', initApp);
   </script>
 
-  <!-- 구글 스프레드시트(Apps Script) 클라우드 저장소 연동 모듈 -->
+  <!-- 구글 스프레드시트(Apps Script) & 구글 드라이브 PDF 원본 동기화 모듈 -->
   <script>
     (function () {
       // [선택] GitHub Pages에 올릴 때 여기에 내 구글 Apps Script 웹 앱 주소를 미리 넣어두면
-      // 어느 기기에서 열어도 입력 없이 바로 내 구글 시트에 연결됩니다.
+      // 창을 닫거나 다른 기기에서 열어도 입력 없이 바로 내 구글 시트 & 드라이브에 연결됩니다.
       const DEFAULT_SHEET_WEBAPP_URL = '';
 
       const statusEl = document.getElementById('lblCloudStatus');
@@ -3415,6 +4091,47 @@
         }
       }
 
+      async function pingCloud() {
+        const url = appState.sheetWebAppUrl;
+        if (!isValidAppsScriptUrl(url)) return;
+        setCloudDiagBox('🔍 구글 시트와 드라이브 연결 상태를 확인하는 중...', 'info');
+        try {
+          const res = await fetch(`${url}?action=ping&t=${Date.now()}`, { method: 'GET', redirect: 'follow' });
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          const json = await parseJsonSafe(res);
+          if (!json || !json.ok) {
+            setCloudDiagBox(`❌ <strong>연결 오류:</strong> ${escapeHtml(json?.error || '알 수 없는 오류')}`, 'error');
+            return;
+          }
+          if (json.sheetName === undefined && Array.isArray(json.scores)) {
+            appState.isOldAppsScript = true;
+            setCloudDiagBox(
+              `⚠️ <strong>구버전 Apps Script가 배포되어 있습니다!</strong><br/><code>apps_script_code.txt</code> 최신 코드로 교체 후 <strong>새 버전 배포</strong>가 필요합니다.`,
+              'warn'
+            );
+            mergeAndRenderSavedScores();
+            return;
+          }
+          appState.isOldAppsScript = false;
+          appState.needsInstrumentSchemaUpgrade = json.schemaVersion !== 2;
+          appState.lastSheetName = json.sheetName || 'ScoreFlowDB';
+          appState.lastSheetTotalRows = Number(json.rowCount || 0);
+          const driveLine = json.driveOk
+            ? `✅ 구글 드라이브 폴더 <strong>${escapeHtml(json.folderName || 'ScoreFlowPDFs')}</strong> 정상 연결`
+            : `❌ <strong>구글 드라이브 권한 오류:</strong> ${escapeHtml(json.driveError || 'Apps Script 편집기에서 authorizeDriveTest 함수를 1회 실행해 권한을 승인해 주세요.')}`;
+          const instLine = json.schemaVersion === 2
+            ? '✅ 악보 종류(<code>건반·신디·베이스·드럼·기타</code>) 저장 지원 ON'
+            : '⚠️ <strong>Apps Script 업데이트 필요:</strong> 악보 종류 컬럼 저장을 위해 <code>apps_script_code.txt</code> 교체 후 <strong>새 버전 배포</strong>를 해주세요.';
+          setCloudDiagBox(
+            `✅ 시트 탭 <strong>${escapeHtml(json.sheetName)}</strong> 연결됨 · 저장된 전체 악보: <strong>${json.rowCount}개</strong><br/>${instLine}<br/>${driveLine}`,
+            json.driveOk && json.schemaVersion === 2 ? 'success' : 'warn'
+          );
+          mergeAndRenderSavedScores();
+        } catch (err) {
+          setCloudDiagBox(`❌ <strong>진단 실패:</strong> ${escapeHtml(err.message || String(err))}`, 'error');
+        }
+      }
+
       async function fetchScores(showFeedback = false) {
         const url = appState.sheetWebAppUrl;
         if (!isValidAppsScriptUrl(url)) {
@@ -3424,24 +4141,38 @@
 
         setStatus('시트 불러오는 중...', false);
         try {
-          const queryUrl = `${url}?action=list&syncCode=${encodeURIComponent(appState.syncCode || '')}&t=${Date.now()}`;
+          // syncCode 없이 요청하여 시트의 모든 악보를 항상 조회
+          const queryUrl = `${url}?action=list&t=${Date.now()}`;
           const res = await fetch(queryUrl, { method: 'GET', redirect: 'follow' });
           if (!res.ok) throw new Error(`HTTP ${res.status}`);
           const json = await parseJsonSafe(res);
           if (!json || !json.ok) throw new Error(json?.error || '응답 형식 오류');
 
           appState.sharedScores = Array.isArray(json.scores) ? json.scores : [];
+          if (typeof json.totalRowsInSheet === 'number') {
+            appState.lastSheetTotalRows = json.totalRowsInSheet;
+            appState.lastSheetName = json.sheetName || 'ScoreFlowDB';
+            appState.isOldAppsScript = false;
+            appState.needsInstrumentSchemaUpgrade = json.schemaVersion !== 2;
+          } else {
+            appState.isOldAppsScript = true;
+            appState.lastSheetTotalRows = null;
+          }
+
           mergeAndRenderSavedScores();
           setStatus('구글 시트 동기화 ON', true);
-          if (userIdEl) userIdEl.textContent = 'DB: Google Sheets 연결됨';
+          if (userIdEl) {
+            userIdEl.textContent = `DB: Google Sheets 연결됨 (전체 ${appState.sharedScores.length}개 악보)`;
+          }
           if (showFeedback) {
-            showToast(`📊 구글 시트에서 악보 ${appState.sharedScores.length}개를 불러왔습니다.`, 'success');
+            showToast(`📊 구글 시트에서 전체 악보 ${appState.sharedScores.length}개를 불러왔습니다.`, 'success', 3500);
           }
         } catch (err) {
           console.error('구글 시트 조회 오류:', err);
           setStatus('시트 연결 오류', false);
+          setCloudDiagBox(`❌ <strong>시트 조회 오류:</strong> ${escapeHtml(err.message || String(err))}`, 'error');
           if (showFeedback) {
-            showToast('구글 시트 연결에 실패했습니다. 웹 앱 주소와 액세스 권한(모든 사용자)을 확인해 주세요.', 'error');
+            showToast('구글 시트 연결에 실패했습니다. 웹 앱 주소와 권한(모든 사용자)을 확인해 주세요.', 'error');
           }
         }
       }
@@ -3452,17 +4183,16 @@
 
         setStatus('시트에 저장 중...', false);
         try {
-          // CORS 프리플라이트(OPTIONS)를 피하기 위해 text/plain으로 JSON 전송
           const res = await fetch(url, {
             method: 'POST',
             redirect: 'follow',
             headers: { 'Content-Type': 'text/plain;charset=utf-8' },
             body: JSON.stringify({
               action: 'save',
-              docId: existingDocId || '',
+              docId: existingDocId && !String(existingDocId).startsWith('local_') ? existingDocId : '',
               payload: {
                 ...payload,
-                syncCode: normalizeSyncCode(payload.syncCode),
+                instrument: normalizeInstrument(payload.instrument),
               },
             }),
           });
@@ -3471,12 +4201,64 @@
           if (!json || !json.ok) throw new Error(json?.error || '저장 실패');
 
           await fetchScores(false);
-          return json.docId || existingDocId || 'saved';
+          return json;
         } catch (err) {
           console.error('구글 시트 저장 오류:', err);
           setStatus('저장 오류', false);
-          showToast('구글 시트 저장 중 오류가 발생했습니다.', 'error');
+          const msg = err.message || String(err);
+          setCloudDiagBox(`❌ <strong>시트 저장 실패:</strong> ${escapeHtml(msg)}`, 'error');
+          showToast(`구글 시트 저장 실패: ${msg}`, 'error', 5500);
           return null;
+        }
+      }
+
+      async function savePdf(docId, fileName, bytes) {
+        const url = appState.sheetWebAppUrl;
+        if (!isValidAppsScriptUrl(url) || !docId || !bytes) return null;
+
+        setStatus('드라이브 PDF 업로드 중...', false);
+        try {
+          const b64 = uint8ToBase64(bytes);
+          const res = await fetch(url, {
+            method: 'POST',
+            redirect: 'follow',
+            headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+            body: JSON.stringify({
+              action: 'savePdf',
+              docId,
+              fileName: fileName || 'score.pdf',
+              pdfBase64: b64,
+            }),
+          });
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          const json = await parseJsonSafe(res);
+          if (!json || !json.ok) throw new Error(json?.error || 'PDF 업로드 실패');
+
+          await fetchScores(false);
+          setStatus('구글 시트 동기화 ON', true);
+          return json;
+        } catch (err) {
+          console.error('드라이브 PDF 업로드 오류:', err);
+          setStatus('PDF 업로드 오류', false);
+          const msg = err.message || String(err);
+          setCloudDiagBox(`⚠️ <strong>PDF 드라이브 저장 실패:</strong> ${escapeHtml(msg)}<br/>(Apps Script 편집기에서 <code>authorizeDriveTest</code> 함수를 1회 실행해 드라이브 권한을 승인하고, <strong>새 버전</strong>으로 배포해 주세요.)`, 'warn');
+          showToast(`드라이브 PDF 저장 실패: ${msg}`, 'warn', 6000);
+          return null;
+        }
+      }
+
+      async function downloadPdf(fileId) {
+        const url = appState.sheetWebAppUrl;
+        if (!isValidAppsScriptUrl(url) || !fileId) return null;
+        try {
+          const queryUrl = `${url}?action=pdf&fileId=${encodeURIComponent(fileId)}&t=${Date.now()}`;
+          const res = await fetch(queryUrl, { method: 'GET', redirect: 'follow' });
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          const json = await parseJsonSafe(res);
+          return json;
+        } catch (err) {
+          console.error('드라이브 PDF 다운로드 오류:', err);
+          return { ok: false, error: err.message || String(err) };
         }
       }
 
@@ -3498,11 +4280,11 @@
 
           if (appState.currentDocId === docId) appState.currentDocId = null;
           await fetchScores(false);
-          showToast('구글 시트에서 악보 기록을 삭제했습니다.', 'info');
+          showToast('구글 시트(및 연결된 드라이브 PDF)에서 삭제했습니다.', 'info');
         } catch (err) {
           console.error('구글 시트 삭제 오류:', err);
           setStatus('삭제 오류', false);
-          showToast('삭제 중 오류가 발생했습니다.', 'error');
+          showToast(`삭제 오류: ${err.message || String(err)}`, 'error');
         }
       }
 
@@ -3510,10 +4292,12 @@
         const cleaned = String(rawUrl || '').trim();
         if (!cleaned) {
           appState.sheetWebAppUrl = '';
+          appState.lastSheetTotalRows = null;
           try { localStorage.removeItem('scoreflow_sheet_url'); } catch (_) {}
           setStatus('시트 URL 미연결', false);
           if (userIdEl) userIdEl.textContent = '구글 시트 미연결 (브라우저 저장 + JSON 백업 가능)';
           if (notify) showToast('구글 시트 연결을 해제했습니다.', 'info');
+          mergeAndRenderSavedScores();
           return;
         }
         if (!isValidAppsScriptUrl(cleaned)) {
@@ -3546,8 +4330,11 @@
         isReady: () => isValidAppsScriptUrl(appState.sheetWebAppUrl),
         initFromParams,
         setSheetUrl,
+        pingCloud,
         fetchScores,
         saveScore,
+        savePdf,
+        downloadPdf,
         deleteScore,
       };
     })();
