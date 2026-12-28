@@ -1,0 +1,3297 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=2.0" />
+  <title>ScoreFlow AI — 스마트 악보 자동 넘김</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+  <style>
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      height: 100%;
+      background-color: #020617;
+      color: #f8fafc;
+      font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Pretendard", "Noto Sans KR", "Malgun Gothic", sans-serif;
+    }
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+
+    /* 마디 오버레이 스타일: 음표와 리듬 선이 가려지지 않도록 투명하고 얇게 */
+    .measure-box {
+      position: absolute;
+      border: 1.5px solid rgba(56, 189, 248, 0.55);
+      background-color: rgba(56, 189, 248, 0.04);
+      border-radius: 3px;
+      user-select: none;
+      -webkit-user-select: none;
+      transition: border-color 0.1s ease, background-color 0.1s ease;
+    }
+    .measure-box:hover {
+      border-color: rgba(251, 191, 36, 0.9);
+      background-color: rgba(251, 191, 36, 0.07);
+    }
+    .measure-box.is-selected {
+      border: 2px solid #f59e0b;
+      background-color: rgba(245, 158, 11, 0.08);
+      box-shadow: 0 0 0 2px rgba(245, 158, 11, 0.25);
+      z-index: 15;
+    }
+    .measure-box.is-active {
+      border: 2.5px solid #10b981;
+      background-color: rgba(16, 185, 129, 0.07);
+      box-shadow: 0 0 12px rgba(16, 185, 129, 0.35);
+      z-index: 18;
+    }
+    .measure-box.is-batch-hl {
+      border-color: #a78bfa;
+      background-color: rgba(167, 139, 250, 0.09);
+    }
+    .measure-box.is-drag-hit {
+      border: 2px solid #f43f5e;
+      background-color: rgba(244, 63, 94, 0.16);
+      z-index: 16;
+    }
+
+    /* 진행 게이지: 음표/TAB 숫자를 절대 가리지 않도록 마디 바깥쪽 하단에 배치 */
+    .measure-progress-track {
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: -7px;
+      height: 4px;
+      background: rgba(15, 23, 42, 0.72);
+      border-radius: 9999px;
+      overflow: hidden;
+      pointer-events: none;
+      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
+    }
+    .measure-progress-fill {
+      height: 100%;
+      width: 0%;
+      background: linear-gradient(90deg, #10b981, #34d399);
+      border-radius: 9999px;
+    }
+
+    /* 상단 마디 번호 & 기호 배지 */
+    .measure-badge-num {
+      position: absolute;
+      top: -17px;
+      left: -1px;
+      font-size: 10px;
+      font-weight: 700;
+      line-height: 1;
+      padding: 2px 4px;
+      border-radius: 3px 3px 0 0;
+      background: rgba(15, 23, 42, 0.85);
+      color: #7dd3fc;
+      pointer-events: none;
+      white-space: nowrap;
+    }
+    .measure-box.is-active .measure-badge-num {
+      background: #059669;
+      color: #ecfdf5;
+    }
+    .measure-box.is-selected .measure-badge-num {
+      background: #d97706;
+      color: #fffbeb;
+    }
+    .measure-badges-row {
+      position: absolute;
+      top: -17px;
+      right: -1px;
+      display: flex;
+      gap: 2px;
+      align-items: center;
+      pointer-events: none;
+      flex-wrap: nowrap;
+    }
+    .sym-chip {
+      font-size: 9px;
+      font-weight: 700;
+      line-height: 1;
+      padding: 2px 4px;
+      border-radius: 3px;
+      color: #fff;
+      box-shadow: 0 1px 2px rgba(0,0,0,0.4);
+      white-space: nowrap;
+    }
+
+    /* 크기 조절 핸들 */
+    .resize-handle {
+      position: absolute;
+      width: 11px;
+      height: 11px;
+      background: #fbbf24;
+      border: 1.5px solid #0f172a;
+      border-radius: 2px;
+      z-index: 25;
+      touch-action: none;
+    }
+    .handle-nw { top: -6px; left: -6px; cursor: nwse-resize; }
+    .handle-ne { top: -6px; right: -6px; cursor: nesw-resize; }
+    .handle-sw { bottom: -6px; left: -6px; cursor: nesw-resize; }
+    .handle-se { bottom: -6px; right: -6px; cursor: nwse-resize; }
+    .handle-w { top: 50%; left: -6px; transform: translateY(-50%); cursor: ew-resize; height: 18px; width: 8px; }
+    .handle-e { top: 50%; right: -6px; transform: translateY(-50%); cursor: ew-resize; height: 18px; width: 8px; }
+
+    /* 드래그 미리보기 박스 */
+    .drag-preview-box {
+      position: absolute;
+      border: 2px dashed #f59e0b;
+      background: rgba(245, 158, 11, 0.14);
+      pointer-events: none;
+      z-index: 30;
+      border-radius: 3px;
+    }
+    .drag-preview-sub {
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      border-left: 1.5px dashed rgba(251, 191, 36, 0.85);
+      pointer-events: none;
+    }
+    .drag-preview-tag {
+      border: 2px dashed #f43f5e;
+      background: rgba(244, 63, 94, 0.14);
+    }
+
+    /* 선택 마디 플로팅 기호 툴바 */
+    #floatingSymbolBar {
+      position: absolute;
+      z-index: 40;
+      background: rgba(15, 23, 42, 0.96);
+      border: 1px solid rgba(245, 158, 11, 0.55);
+      border-radius: 10px;
+      padding: 5px;
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.6);
+      backdrop-filter: blur(8px);
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px;
+      max-width: min(92vw, 430px);
+    }
+    .float-btn {
+      padding: 3px 6px;
+      border-radius: 6px;
+      font-size: 11px;
+      font-weight: 700;
+      background: #1e293b;
+      color: #e2e8f0;
+      border: 1px solid #334155;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: all 0.12s;
+    }
+    .float-btn:hover { background: #334155; color: #fff; }
+    .float-btn.active {
+      background: #d97706;
+      color: #fff;
+      border-color: #fbbf24;
+    }
+
+    /* 드래그 앤 드롭 하이라이트 */
+    #canvasViewport.is-file-dragover {
+      outline: 3px dashed #38bdf8;
+      outline-offset: -8px;
+      background-color: rgba(56, 189, 248, 0.08);
+    }
+
+    /* 토스트 */
+    #toastContainer {
+      position: fixed;
+      bottom: 18px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 100;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      align-items: center;
+      pointer-events: none;
+    }
+    .toast-item {
+      pointer-events: auto;
+      padding: 9px 15px;
+      border-radius: 10px;
+      font-size: 12px;
+      font-weight: 600;
+      box-shadow: 0 10px 25px rgba(0,0,0,0.45);
+      border: 1px solid rgba(255,255,255,0.12);
+      max-width: 90vw;
+      text-align: center;
+      animation: toastIn 0.18s ease;
+    }
+    @keyframes toastIn {
+      from { opacity: 0; transform: translateY(8px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+  </style>
+</head>
+<body class="h-screen flex flex-col overflow-hidden bg-slate-950 text-slate-100">
+
+  <!-- ===================== 상단 메인 헤더 ===================== -->
+  <header class="shrink-0 bg-slate-900 border-b border-slate-800 px-3 py-2 flex flex-wrap items-center justify-between gap-2 z-30">
+    <!-- 좌측: 브랜드 + 상태 -->
+    <div class="flex items-center gap-2.5 min-w-0">
+      <div class="w-8 h-8 rounded-xl bg-gradient-to-br from-emerald-500 to-indigo-600 flex items-center justify-center text-white font-black text-sm shadow shrink-0">
+        SF
+      </div>
+      <div class="min-w-0">
+        <div class="flex items-center gap-2 flex-wrap">
+          <h1 class="text-sm sm:text-base font-extrabold tracking-tight text-white leading-none">ScoreFlow AI</h1>
+          <span id="lblCloudStatus" class="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-slate-800 text-slate-400">
+            시트 URL 미연결
+          </span>
+        </div>
+        <div id="lblScoreName" class="text-[11px] text-slate-400 truncate max-w-[170px] sm:max-w-[260px]">
+          Demo_Etude.pdf (데모 악보)
+        </div>
+      </div>
+    </div>
+
+    <!-- 중앙: 재생 컨트롤 & BPM -->
+    <div class="flex items-center gap-1.5 sm:gap-2 flex-wrap">
+      <div class="flex items-center gap-1 bg-slate-950 border border-slate-700/80 rounded-xl px-2 py-1">
+        <span class="text-[10px] font-bold text-slate-400">BPM</span>
+        <input id="inpBpm" type="number" min="20" max="320" value="108" class="w-12 bg-transparent text-xs sm:text-sm font-bold text-emerald-300 text-center focus:outline-none" />
+      </div>
+      <button id="btnPlayPause" type="button" class="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold shadow transition flex items-center gap-1">
+        <span>▶</span><span id="lblPlayBtn">연주 시작</span>
+      </button>
+      <button id="btnStop" type="button" title="처음으로 정지" class="px-2.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold transition">
+        ■
+      </button>
+      <button id="btnToggleMetro" type="button" title="메트로놈 소리 켜기/끄기" class="px-2.5 py-1.5 rounded-xl bg-indigo-600/30 text-indigo-200 border border-indigo-500/40 text-xs font-bold transition">
+        🔊
+      </button>
+      <div id="lblBeatDisplay" class="hidden sm:flex items-center gap-1 px-2 py-1 rounded-xl bg-slate-950 border border-slate-800 text-[11px] font-mono text-slate-300">
+        -
+      </div>
+    </div>
+
+    <!-- 우측: PDF / 저장 / 라이브러리 / 패널 -->
+    <div class="flex items-center gap-1.5 flex-wrap">
+      <input id="inpPdfFile" type="file" accept="application/pdf" class="hidden" />
+      <button id="btnUploadPdf" type="button" class="px-2.5 py-1.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold transition">
+        📄 PDF 열기
+      </button>
+      <button id="btnSaveScore" type="button" class="px-2.5 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-500 text-white text-xs font-bold transition">
+        💾 저장
+      </button>
+      <button id="btnOpenLibrary" type="button" class="px-2.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-100 border border-slate-700 text-xs font-bold transition">
+        📚 내 악보
+      </button>
+      <button id="btnTogglePanel" type="button" class="lg:hidden px-2.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-emerald-300 border border-slate-700 text-xs font-bold transition">
+        ⚙️ 편집
+      </button>
+    </div>
+  </header>
+
+  <!-- ===================== 수동 마디 편집 툴바 ===================== -->
+  <div class="shrink-0 bg-slate-900/90 border-b border-slate-800 px-3 py-1.5 flex items-center gap-1.5 overflow-x-auto no-scrollbar z-20">
+    <!-- 도구 모드 선택 -->
+    <div class="flex items-center gap-1 shrink-0 bg-slate-950 p-1 rounded-xl border border-slate-800">
+      <button data-tool="select" class="tool-btn px-2.5 py-1 rounded-lg text-[11px] font-bold transition bg-sky-600 text-white">👆 선택</button>
+      <button data-tool="draw" class="tool-btn px-2.5 py-1 rounded-lg text-[11px] font-bold transition text-slate-300 hover:bg-slate-800">✏️ 마디 그리기</button>
+      <button data-tool="rowSplit" class="tool-btn px-2.5 py-1 rounded-lg text-[11px] font-bold transition text-slate-300 hover:bg-slate-800">📐 한 줄 일괄</button>
+      <button data-tool="edit" class="tool-btn px-2.5 py-1 rounded-lg text-[11px] font-bold transition text-slate-300 hover:bg-slate-800">↔️ 이동·크기</button>
+      <button data-tool="tagDrag" class="tool-btn px-2.5 py-1 rounded-lg text-[11px] font-bold transition text-slate-300 hover:bg-slate-800">🏷️ 기호 드래그</button>
+    </div>
+
+    <!-- 한 줄 N마디 설정 -->
+    <div id="rowSplitOptions" class="hidden items-center gap-1 shrink-0 bg-slate-950 px-2 py-1 rounded-xl border border-slate-800">
+      <span class="text-[10px] text-slate-400 font-semibold">줄당</span>
+      <select id="selRowSplitCount" class="bg-slate-900 text-amber-300 text-[11px] font-bold rounded px-1.5 py-0.5 border border-slate-700 focus:outline-none">
+        <option value="2">2마디</option>
+        <option value="3">3마디</option>
+        <option value="4" selected>4마디</option>
+        <option value="5">5마디</option>
+        <option value="6">6마디</option>
+        <option value="8">8마디</option>
+      </select>
+    </div>
+
+    <!-- 높이 통일 설정 -->
+    <div class="flex items-center gap-1 shrink-0 bg-slate-950 px-2 py-1 rounded-xl border border-slate-800">
+      <label class="flex items-center gap-1 text-[11px] font-semibold text-slate-300 cursor-pointer whitespace-nowrap">
+        <input id="chkUnifyHeight" type="checkbox" checked class="accent-amber-500 rounded" />
+        <span>높이 통일</span>
+      </label>
+      <span id="lblRefHeight" class="text-[10px] font-mono text-amber-300/90">(자동)</span>
+      <button id="btnResetRefHeight" type="button" title="기준 높이 초기화" class="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-[10px] text-slate-300">↺</button>
+    </div>
+
+    <!-- 자동 탐지 & 마디 관리 -->
+    <div class="flex items-center gap-1 shrink-0 bg-slate-950 px-2 py-1 rounded-xl border border-slate-800">
+      <select id="selStaffMode" class="bg-slate-900 text-slate-200 text-[10px] font-semibold rounded px-1.5 py-0.5 border border-slate-700 focus:outline-none">
+        <option value="single" selected>단선/TAB (1줄)</option>
+        <option value="grand">피아노/대보표 (2줄)</option>
+      </select>
+      <span class="text-[10px] text-slate-400">감도</span>
+      <input id="rngBarSens" type="range" min="45" max="95" value="76" class="w-14 accent-sky-400" />
+      <button id="btnAutoDetect" type="button" class="px-2 py-0.5 rounded bg-sky-700 hover:bg-sky-600 text-white text-[10px] font-bold">자동탐지</button>
+    </div>
+
+    <div class="flex items-center gap-1 shrink-0">
+      <button id="btnDeleteSelected" type="button" class="px-2 py-1 rounded-lg bg-slate-800 hover:bg-rose-700 text-slate-200 text-[11px] font-semibold transition">🗑️ 선택삭제</button>
+      <button id="btnClearPage" type="button" class="px-2 py-1 rounded-lg bg-slate-800 hover:bg-rose-700 text-slate-200 text-[11px] font-semibold transition">🧹 이 페이지 비우기</button>
+      <button id="btnAiAnalyze" type="button" class="px-2 py-1 rounded-lg bg-violet-700 hover:bg-violet-600 text-white text-[11px] font-bold transition">✨ AI 기호분석</button>
+    </div>
+  </div>
+
+  <!-- ===================== 빠른 기호 바 / 기호 드래그 팔레트 ===================== -->
+  <div id="quickSymbolBar" class="shrink-0 bg-slate-950 border-b border-slate-800/90 px-3 py-1.5 flex items-center gap-1.5 overflow-x-auto no-scrollbar z-20">
+    <span id="lblQuickBarTarget" class="text-[11px] font-bold text-amber-300 shrink-0 px-2 py-0.5 rounded-lg bg-amber-500/15 border border-amber-500/30">
+      선택된 마디 없음
+    </span>
+    <div id="quickSymbolButtons" class="flex items-center gap-1 shrink-0">
+      <button data-qsym="repeatRange" class="qsym-btn px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-[11px] font-bold text-sky-200 border border-slate-700">|: ~ :| 구간</button>
+      <button data-qsym="repeatStart" class="qsym-btn px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-[11px] font-bold text-sky-300 border border-slate-700">|:</button>
+      <button data-qsym="repeatEnd" class="qsym-btn px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-[11px] font-bold text-sky-300 border border-slate-700">:|</button>
+      <button data-qsym="volta1" class="qsym-btn px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-[11px] font-bold text-teal-300 border border-slate-700">1.</button>
+      <button data-qsym="volta2" class="qsym-btn px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-[11px] font-bold text-teal-300 border border-slate-700">2.</button>
+      <button data-qsym="segno" class="qsym-btn px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-[11px] font-bold text-fuchsia-300 border border-slate-700">𝄋 세뇨</button>
+      <button data-qsym="dsAlCoda" class="qsym-btn px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-[11px] font-bold text-fuchsia-200 border border-slate-700">D.S. al Coda</button>
+      <button data-qsym="dsAlFine" class="qsym-btn px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-[11px] font-bold text-fuchsia-200 border border-slate-700">D.S. al Fine</button>
+      <button data-qsym="dcAlCoda" class="qsym-btn px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-[11px] font-bold text-purple-200 border border-slate-700">D.C. al Coda</button>
+      <button data-qsym="dcAlFine" class="qsym-btn px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-[11px] font-bold text-purple-200 border border-slate-700">D.C. al Fine</button>
+      <button data-qsym="toCoda" class="qsym-btn px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-[11px] font-bold text-orange-300 border border-slate-700">To/Da Coda</button>
+      <button data-qsym="coda" class="qsym-btn px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-[11px] font-bold text-amber-300 border border-slate-700">𝄌 코다</button>
+      <button data-qsym="fine" class="qsym-btn px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-[11px] font-bold text-rose-300 border border-slate-700">Fine</button>
+      <button data-qsym="fermata" class="qsym-btn px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-[11px] font-bold text-indigo-300 border border-slate-700">𝄐 페르마타</button>
+      <button data-qsym="clearMarks" class="qsym-btn px-2 py-1 rounded-lg bg-slate-900 hover:bg-rose-900/60 text-[11px] font-semibold text-slate-400 border border-slate-700">지우기</button>
+    </div>
+  </div>
+
+  <!-- ===================== 메인 작업 영역 ===================== -->
+  <div class="flex-1 flex min-h-0 relative overflow-hidden">
+
+    <!-- 좌측/중앙: 악보 뷰어 -->
+    <main class="flex-1 flex flex-col min-w-0 min-h-0 bg-slate-950 relative">
+
+      <!-- 점프 / 페이지 넘김 예고 배너 -->
+      <div id="upcomingBanner" class="hidden absolute top-3 left-1/2 -translate-x-1/2 z-30 px-4 py-1.5 rounded-full bg-amber-500 text-slate-950 font-extrabold text-xs sm:text-sm shadow-lg border border-amber-300 whitespace-nowrap pointer-events-none">
+        다음 점프 예고
+      </div>
+
+      <!-- 악보 스크롤 뷰포트 -->
+      <div id="canvasViewport" class="flex-1 overflow-auto p-3 sm:p-5 flex justify-center items-start">
+        <div id="stageWrap" class="relative bg-white shadow-2xl rounded-sm select-none shrink-0" style="width: 100%; max-width: 860px;">
+          <canvas id="scoreCanvas" class="block w-full h-auto"></canvas>
+          <div id="overlayLayer" class="absolute inset-0"></div>
+          <div id="dragPreviewLayer" class="absolute inset-0 pointer-events-none"></div>
+          <div id="floatingSymbolBar" class="hidden"></div>
+        </div>
+      </div>
+
+      <!-- 하단 페이지 네비게이션 바 -->
+      <div class="shrink-0 bg-slate-900 border-t border-slate-800 px-3 py-2 flex items-center justify-between gap-2 text-xs">
+        <div class="flex items-center gap-1.5">
+          <button id="btnPrevPage" type="button" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold disabled:opacity-40">◀ 이전</button>
+          <span id="lblPageInfo" class="font-mono font-bold text-slate-200 px-2">1 / 3 페이지</span>
+          <button id="btnNextPage" type="button" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold disabled:opacity-40">다음 ▶</button>
+        </div>
+
+        <div class="hidden sm:flex items-center gap-3 text-[11px] text-slate-400">
+          <span id="lblActiveStepStatus">대기 중</span>
+          <span id="lblMeasuresCount" class="font-mono text-sky-300">총 0마디</span>
+        </div>
+
+        <div class="flex items-center gap-1.5">
+          <button id="btnZoomOut" type="button" class="w-7 h-7 rounded-lg bg-slate-800 hover:bg-slate-700 font-bold text-slate-200">-</button>
+          <span id="lblZoom" class="font-mono text-[11px] text-slate-300 w-10 text-center">100%</span>
+          <button id="btnZoomIn" type="button" class="w-7 h-7 rounded-lg bg-slate-800 hover:bg-slate-700 font-bold text-slate-200">+</button>
+        </div>
+      </div>
+    </main>
+
+    <!-- 우측 사이드 패널 (모바일에서는 드로어) -->
+    <aside id="sidePanel" class="hidden lg:flex flex-col w-80 xl:w-96 bg-slate-900 border-l border-slate-800 shrink-0 min-h-0 z-40 fixed lg:static inset-y-0 right-0 shadow-2xl lg:shadow-none">
+      <!-- 모바일 닫기 헤더 -->
+      <div class="flex lg:hidden items-center justify-between px-4 py-2.5 border-b border-slate-800 bg-slate-950">
+        <span class="text-xs font-bold text-slate-200">편집 / 순서 / 진단 패널</span>
+        <button id="btnClosePanelMobile" type="button" class="px-2 py-1 rounded bg-slate-800 text-slate-300 text-xs">닫기 ✕</button>
+      </div>
+
+      <!-- 탭 버튼 -->
+      <div class="grid grid-cols-3 border-b border-slate-800 shrink-0 bg-slate-950/60">
+        <button data-tab="inspector" class="panel-tab py-2.5 text-xs font-bold text-emerald-300 border-b-2 border-emerald-400">1. 기호 편집</button>
+        <button data-tab="timeline" class="panel-tab py-2.5 text-xs font-bold text-slate-400 border-b-2 border-transparent hover:text-slate-200">2. 연주 순서</button>
+        <button data-tab="diagnostics" class="panel-tab py-2.5 text-xs font-bold text-slate-400 border-b-2 border-transparent hover:text-slate-200">3. 인식 진단</button>
+      </div>
+
+      <!-- 탭 1: 기호 편집기 -->
+      <div id="tabInspector" class="flex-1 overflow-y-auto p-3.5 space-y-3 text-xs">
+        <div id="inspectorEmpty" class="p-4 rounded-xl bg-slate-950 border border-slate-800 text-slate-400 text-center leading-relaxed">
+          악보에서 <strong class="text-amber-300">마디를 클릭</strong>하면<br />
+          세뇨, 코다, 도돌이표, 볼타, 박자, 템포를<br />
+          상세하게 편집할 수 있습니다.
+        </div>
+
+        <div id="inspectorForm" class="hidden space-y-3">
+          <div class="flex items-center justify-between bg-slate-950 px-3 py-2 rounded-xl border border-slate-800">
+            <div>
+              <div class="font-extrabold text-amber-300 text-sm" id="inspMeasureTitle">마디 #1</div>
+              <div class="text-[10px] text-slate-400" id="inspMeasureMeta">1페이지</div>
+            </div>
+            <button id="btnInspDelete" type="button" class="px-2.5 py-1 rounded-lg bg-rose-900/50 hover:bg-rose-700 text-rose-200 text-[11px] font-bold">삭제</button>
+          </div>
+
+          <div class="space-y-1">
+            <label class="text-[11px] font-semibold text-slate-400">섹션 이름 (선택)</label>
+            <input id="inspLabel" type="text" placeholder="예: Intro, A, B, Chorus, Ending" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-emerald-400" />
+          </div>
+
+          <!-- 도돌이표 & 볼타 -->
+          <div class="p-3 rounded-xl bg-slate-950 border border-slate-800 space-y-2">
+            <div class="font-bold text-sky-300 text-[11px]">도돌이표 & 볼타(1번·2번 괄호)</div>
+            <div class="grid grid-cols-2 gap-2">
+              <label class="flex items-center gap-1.5 cursor-pointer bg-slate-900 px-2 py-1.5 rounded-lg border border-slate-800">
+                <input id="inspRepeatStart" type="checkbox" class="accent-sky-400" />
+                <span>시작 (|:)</span>
+              </label>
+              <label class="flex items-center gap-1.5 cursor-pointer bg-slate-900 px-2 py-1.5 rounded-lg border border-slate-800">
+                <input id="inspRepeatEnd" type="checkbox" class="accent-sky-400" />
+                <span>끝 (:|)</span>
+              </label>
+            </div>
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-slate-400">총 연주 횟수</span>
+              <select id="inspRepeatCount" class="bg-slate-900 border border-slate-700 rounded px-2 py-1 text-xs text-white">
+                <option value="2">2회 (1번 반복)</option>
+                <option value="3">3회 (2번 반복)</option>
+                <option value="4">4회 (3번 반복)</option>
+              </select>
+            </div>
+            <div class="space-y-1">
+              <span class="text-slate-400 block">볼타 괄호 (해당 회차에만 연주)</span>
+              <div class="flex items-center gap-2">
+                <label class="flex items-center gap-1 bg-slate-900 px-2 py-1 rounded border border-slate-800 cursor-pointer"><input type="checkbox" data-volta="1" class="insp-volta accent-teal-400" /> 1.</label>
+                <label class="flex items-center gap-1 bg-slate-900 px-2 py-1 rounded border border-slate-800 cursor-pointer"><input type="checkbox" data-volta="2" class="insp-volta accent-teal-400" /> 2.</label>
+                <label class="flex items-center gap-1 bg-slate-900 px-2 py-1 rounded border border-slate-800 cursor-pointer"><input type="checkbox" data-volta="3" class="insp-volta accent-teal-400" /> 3.</label>
+              </div>
+            </div>
+          </div>
+
+          <!-- 세뇨 / 코다 / 점프 -->
+          <div class="p-3 rounded-xl bg-slate-950 border border-slate-800 space-y-2">
+            <div class="font-bold text-fuchsia-300 text-[11px]">세뇨 · 코다 · 점프 기호</div>
+            <div class="grid grid-cols-2 gap-2">
+              <label class="flex items-center gap-1.5 cursor-pointer bg-slate-900 px-2 py-1.5 rounded-lg border border-slate-800">
+                <input id="inspSegno" type="checkbox" class="accent-fuchsia-400" />
+                <span>𝄋 세뇨 (위치)</span>
+              </label>
+              <label class="flex items-center gap-1.5 cursor-pointer bg-slate-900 px-2 py-1.5 rounded-lg border border-slate-800">
+                <input id="inspCoda" type="checkbox" class="accent-amber-400" />
+                <span>𝄌 코다 (도착)</span>
+              </label>
+              <label class="flex items-center gap-1.5 cursor-pointer bg-slate-900 px-2 py-1.5 rounded-lg border border-slate-800">
+                <input id="inspToCoda" type="checkbox" class="accent-orange-400" />
+                <span>To/Da Coda</span>
+              </label>
+              <label class="flex items-center gap-1.5 cursor-pointer bg-slate-900 px-2 py-1.5 rounded-lg border border-slate-800">
+                <input id="inspFine" type="checkbox" class="accent-rose-400" />
+                <span>Fine (끝)</span>
+              </label>
+            </div>
+            <div class="space-y-1">
+              <label class="text-[11px] text-slate-400">D.S. (달 세뇨)</label>
+              <select id="inspDsType" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-white">
+                <option value="">없음</option>
+                <option value="D.S. al Coda">D.S. al Coda</option>
+                <option value="D.S. al Fine">D.S. al Fine</option>
+                <option value="D.S.">D.S. (끝까지 연주)</option>
+              </select>
+            </div>
+            <div class="space-y-1">
+              <label class="text-[11px] text-slate-400">D.C. (다 카포)</label>
+              <select id="inspDcType" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-white">
+                <option value="">없음</option>
+                <option value="D.C. al Coda">D.C. al Coda</option>
+                <option value="D.C. al Fine">D.C. al Fine</option>
+                <option value="D.C.">D.C. (끝까지 연주)</option>
+              </select>
+            </div>
+          </div>
+
+          <!-- 박자 / BPM / 페르마타 -->
+          <div class="p-3 rounded-xl bg-slate-950 border border-slate-800 space-y-2">
+            <div class="font-bold text-indigo-300 text-[11px]">박자 · 템포 변경 · 늘임표</div>
+            <div class="grid grid-cols-2 gap-2">
+              <div>
+                <label class="text-[10px] text-slate-400 block mb-0.5">박자 변경</label>
+                <select id="inspTimeSig" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-xs text-white">
+                  <option value="">유지</option>
+                  <option value="2/4">2/4</option>
+                  <option value="3/4">3/4</option>
+                  <option value="4/4">4/4</option>
+                  <option value="6/8">6/8</option>
+                  <option value="12/8">12/8</option>
+                </select>
+              </div>
+              <div>
+                <label class="text-[10px] text-slate-400 block mb-0.5">BPM 변경</label>
+                <input id="inspBpmOverride" type="number" min="20" max="320" placeholder="유지" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-xs text-white focus:outline-none" />
+              </div>
+            </div>
+            <label class="flex items-center gap-1.5 cursor-pointer bg-slate-900 px-2 py-1.5 rounded-lg border border-slate-800">
+              <input id="inspFermata" type="checkbox" class="accent-indigo-400" />
+              <span>𝄐 페르마타 (약 1.8배 늘여 연주)</span>
+            </label>
+          </div>
+        </div>
+
+        <!-- 전역 상태 머신 규칙 -->
+        <div class="p-3 rounded-xl bg-slate-950 border border-slate-800 space-y-1.5">
+          <label class="flex items-center gap-2 cursor-pointer text-[11px] text-slate-200 font-semibold">
+            <input id="chkIgnoreRepeatsAfterDs" type="checkbox" checked class="accent-emerald-500" />
+            <span>D.S. / D.C. 이후 일반 도돌이표 무시</span>
+          </label>
+          <p class="text-[10px] text-slate-400 leading-relaxed">
+            일반적인 악보 관례대로 D.S.나 D.C.로 돌아간 뒤에는 중간 도돌이표를 건너뛰고 진행합니다.
+          </p>
+        </div>
+      </div>
+
+      <!-- 탭 2: 펼쳐진 연주 순서 (Unrolled Timeline) -->
+      <div id="tabTimeline" class="hidden flex-1 overflow-y-auto p-3 space-y-1.5">
+        <div class="flex items-center justify-between px-1 pb-1">
+          <span class="text-[11px] font-bold text-slate-300">상태 머신 펼침 결과</span>
+          <span id="lblTotalSteps" class="text-[11px] font-mono text-emerald-300">총 0단계</span>
+        </div>
+        <div id="timelineList" class="space-y-1"></div>
+      </div>
+
+      <!-- 탭 3: 인식 진단 & AI 설정 -->
+      <div id="tabDiagnostics" class="hidden flex-1 overflow-y-auto p-3.5 space-y-3 text-xs">
+        <div class="p-3 rounded-xl bg-slate-950 border border-slate-800 space-y-1.5">
+          <div class="font-bold text-sky-300">페이지별 마디 요약</div>
+          <div id="diagPagesSummary" class="space-y-1 text-[11px] text-slate-300"></div>
+        </div>
+
+        <div class="p-3 rounded-xl bg-slate-950 border border-slate-800 space-y-1.5">
+          <div class="font-bold text-amber-300">기호 연결 검증 경고</div>
+          <div id="diagWarnings" class="space-y-1 text-[11px] text-slate-300"></div>
+        </div>
+
+        <div class="p-3 rounded-xl bg-violet-950/30 border border-violet-500/30 space-y-2">
+          <div class="font-bold text-violet-200">✨ Gemini Vision AI 기호 분석 (선택)</div>
+          <p class="text-[10px] text-slate-400 leading-relaxed">
+            마디 위치 위에 번호(<code class="text-violet-300">#1, #2...</code>)를 찍어 Gemini AI에 보내면, 세뇨·코다·D.S.·도돌이표·BPM을 자동으로 채워줍니다. 키는 현재 브라우저에만 저장됩니다.
+          </p>
+          <input id="inpGeminiKey" type="password" placeholder="Gemini API Key (AIza...)" class="w-full bg-slate-950 border border-violet-500/40 rounded-lg px-2.5 py-1.5 text-xs text-white focus:outline-none" />
+          <div class="flex gap-2">
+            <button id="btnSaveGeminiKey" type="button" class="flex-1 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-100 font-bold text-[11px]">키 저장</button>
+            <button id="btnRunAiFromDiag" type="button" class="flex-1 py-1.5 rounded-lg bg-violet-600 hover:bg-violet-500 text-white font-bold text-[11px]">AI 분석 실행</button>
+          </div>
+        </div>
+
+        <div class="p-3 rounded-xl bg-slate-950 border border-slate-800 space-y-1 text-[10px] text-slate-400">
+          <div class="font-bold text-slate-300">단축키 안내</div>
+          <div><kbd class="px-1 bg-slate-800 rounded text-slate-200">Space</kbd> 연주 / 일시정지</div>
+          <div><kbd class="px-1 bg-slate-800 rounded text-slate-200">← / →</kbd> 이전 / 다음 페이지</div>
+          <div><kbd class="px-1 bg-slate-800 rounded text-slate-200">Delete</kbd> 선택한 마디 삭제</div>
+        </div>
+      </div>
+    </aside>
+  </div>
+
+  <!-- ===================== 내 악보 라이브러리 & 구글 시트 동기화 모달 ===================== -->
+  <div id="savedScoresModal" class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-3">
+    <div class="bg-slate-900 border border-slate-700 rounded-2xl w-full max-w-xl max-h-[90vh] flex flex-col overflow-hidden shadow-2xl">
+      <div class="px-4 py-3 border-b border-slate-800 flex items-center justify-between">
+        <div>
+          <h2 class="text-sm sm:text-base font-extrabold text-white">📚 내 악보 라이브러리 & 동기화</h2>
+          <p id="lblUserId" class="text-[11px] text-slate-400">구글 시트 미연결 (브라우저 저장 + JSON 백업 가능)</p>
+        </div>
+        <button id="btnCloseLibrary" type="button" class="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition">✕</button>
+      </div>
+
+      <div class="overflow-y-auto flex-1">
+        <!-- 구글 스프레드시트 DB 연결 설정 -->
+        <div class="p-4 border-b border-slate-800 bg-emerald-950/20 space-y-2">
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-xs font-bold text-emerald-300">📊 구글 스프레드시트 DB 주소 (Apps Script)</span>
+            <button id="btnRefreshCloud" type="button" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-emerald-300 border border-emerald-500/30 text-[11px] font-semibold transition">
+              🔄 새로고침
+            </button>
+          </div>
+          <div class="flex gap-2">
+            <input id="inpSheetUrl" type="url" placeholder="https://script.google.com/macros/s/.../exec" class="flex-1 bg-slate-950 border border-emerald-500/30 rounded-xl px-3 py-2 text-xs text-slate-100 focus:outline-none focus:border-emerald-400" />
+            <button id="btnConnectSheet" type="button" class="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold transition shrink-0">
+              연결
+            </button>
+          </div>
+          <p class="text-[11px] text-slate-400">
+            내 구글 시트 웹 앱 주소를 한 번만 입력하면 자동 저장되며, 모바일 연결 링크에도 함께 포함됩니다.
+          </p>
+        </div>
+
+        <!-- 모바일·다른 기기 연동 -->
+        <div class="p-4 border-b border-slate-800 bg-indigo-950/30 space-y-2">
+          <div class="flex items-center justify-between gap-2 flex-wrap">
+            <span class="text-xs font-bold text-indigo-200">📱 다른 기기(모바일) 동기화 코드</span>
+            <button id="btnCopySyncLink" type="button" class="px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-[11px] font-semibold transition shadow">
+              🔗 모바일 연결 링크 복사
+            </button>
+          </div>
+          <div class="flex gap-2">
+            <input id="inpSyncCode" type="text" placeholder="동기화 코드 입력 (예: MYSCORE01)" class="flex-1 bg-slate-950 border border-indigo-500/40 rounded-xl px-3 py-2 text-xs sm:text-sm font-mono font-bold tracking-wider text-amber-300 uppercase focus:outline-none focus:border-amber-400" />
+            <button id="btnApplySyncCode" type="button" class="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-100 border border-slate-700 text-xs font-bold transition shrink-0">
+              코드 연결
+            </button>
+          </div>
+          <p class="text-[11px] text-slate-400 leading-relaxed">
+            <strong class="text-indigo-300">모바일 연결 링크</strong>를 폰으로 보내 열면 구글 시트 주소와 동기화 코드가 자동으로 세팅됩니다.
+          </p>
+        </div>
+
+        <!-- 현재 악보 저장 -->
+        <div class="p-4 border-b border-slate-800 flex gap-2">
+          <input id="inpSaveTitle" type="text" placeholder="저장할 악보 제목" class="flex-1 bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-amber-400" />
+          <button id="btnModalSave" type="button" class="px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-500 text-white text-xs font-bold shrink-0">
+            현재 악보 저장
+          </button>
+        </div>
+
+        <!-- 저장된 악보 목록 -->
+        <div class="p-4 space-y-2">
+          <div class="text-xs font-bold text-slate-300">저장된 악보 목록</div>
+          <div id="savedScoresList" class="space-y-2"></div>
+        </div>
+      </div>
+
+      <!-- 하단 JSON 내보내기 / 불러오기 -->
+      <div class="px-4 py-3 border-t border-slate-800 bg-slate-950/70 flex items-center justify-between gap-2 flex-wrap">
+        <span class="text-[11px] text-slate-400">PDF 원본 없이 마디·기호 설계도만 저장됩니다.</span>
+        <div class="flex items-center gap-2">
+          <button id="btnExportJson" type="button" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-[11px] font-bold">⬇️ JSON 백업</button>
+          <input id="inpImportJson" type="file" accept=".json,application/json" class="hidden" />
+          <button id="btnImportJson" type="button" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-[11px] font-bold">⬆️ JSON 불러오기</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 토스트 컨테이너 -->
+  <div id="toastContainer"></div>
+
+  <!-- ===================== 메인 애플리케이션 로직 ===================== -->
+  <script>
+    if (window.pdfjsLib) {
+      window.pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+    }
+
+    // ---------- 전역 상태 ----------
+    const appState = {
+      mode: 'demo', // 'demo' | 'pdf' | 'sheet'
+      currentFileName: 'Demo_Etude.pdf',
+      currentDocId: null,
+      sheetWebAppUrl: '',
+      syncCode: '',
+      sharedScores: [],   // 구글 시트에서 조회된 악보들
+      localScores: [],    // 브라우저 localStorage 백업 악보들
+      savedScores: [],    // 통합 표시 목록
+      totalPages: 3,
+      currentPage: 1,
+      pageAspects: {},    // { 1: 0.707, ... } width / height
+      pdfDoc: null,
+      pageCanvasCache: new Map(), // pageNum -> HTMLCanvasElement (offscreen hi-res)
+      zoom: 1.0,
+
+      bpm: 108,
+      defaultTimeSig: '4/4',
+      ignoreRepeatsAfterDsDc: true,
+      measures: [],       // { id, page, x, y, w, h, label, repeatStart, repeatEnd, repeatCount, volta, segno, coda, toCoda, dsType, dcType, fine, fermata, timeSig, bpmOverride }
+      timeline: [],
+      warnings: [],
+
+      selectedMeasureId: null,
+      lastBatchIds: [],
+      tool: 'select',     // 'select' | 'draw' | 'rowSplit' | 'edit' | 'tagDrag'
+      rowSplitCount: 4,
+      tagDragSym: 'repeatRange',
+      unifyHeight: true,
+      refHeight: null,    // normalized 0~1
+
+      isPlaying: false,
+      metronomeEnabled: true,
+      currentStepIdx: 0,
+      stepStartTime: 0,
+      stepDurationMs: 0,
+      lastPlayedBeat: -1,
+      rafId: null,
+      audioCtx: null,
+
+      clearConfirmUntil: 0,
+    };
+
+    const LOCAL_SCORES_KEY = 'scoreflow_local_scores_v2';
+    const GEMINI_KEY_STORAGE = 'scoreflow_gemini_key';
+
+    // ---------- 유틸리티 ----------
+    function clamp(v, min, max) { return Math.max(min, Math.min(max, v)); }
+    function uid() { return 'm_' + Math.random().toString(36).slice(2, 9) + Date.now().toString(36).slice(-4); }
+
+    function normalizeSyncCode(raw) {
+      return String(raw || '').toUpperCase().replace(/[^A-Z0-9_-]/g, '').slice(0, 24);
+    }
+
+    function generateDefaultSyncCode() {
+      const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+      let code = 'SF-';
+      for (let i = 0; i < 4; i++) code += chars[Math.floor(Math.random() * chars.length)];
+      return code;
+    }
+
+    function parseTimeSigBeats(ts) {
+      if (!ts || typeof ts !== 'string') return 4;
+      const num = parseInt(ts.split('/')[0], 10);
+      return Number.isFinite(num) && num > 0 && num <= 16 ? num : 4;
+    }
+
+    function showToast(msg, type = 'info') {
+      const c = document.getElementById('toastContainer');
+      if (!c) return;
+      const el = document.createElement('div');
+      const palette = {
+        success: 'bg-emerald-900/95 text-emerald-100 border-emerald-500/50',
+        warn: 'bg-amber-900/95 text-amber-100 border-amber-500/50',
+        error: 'bg-rose-900/95 text-rose-100 border-rose-500/50',
+        info: 'bg-slate-800/95 text-slate-100 border-slate-600/70',
+      };
+      el.className = `toast-item ${palette[type] || palette.info}`;
+      el.textContent = msg;
+      c.appendChild(el);
+      setTimeout(() => {
+        el.style.opacity = '0';
+        el.style.transition = 'opacity 0.25s ease';
+        setTimeout(() => el.remove(), 260);
+      }, 2900);
+    }
+
+    function createMeasureObj(overrides = {}) {
+      return {
+        id: uid(),
+        page: appState.currentPage,
+        x: 0.1, y: 0.1, w: 0.2, h: 0.1,
+        label: '',
+        repeatStart: false,
+        repeatEnd: false,
+        repeatCount: 2,
+        volta: [],
+        segno: false,
+        coda: false,
+        toCoda: false,
+        dsType: '',
+        dcType: '',
+        fine: false,
+        fermata: false,
+        timeSig: '',
+        bpmOverride: '',
+        ...overrides,
+      };
+    }
+
+    function sortMeasures() {
+      appState.measures.sort((a, b) => {
+        if (a.page !== b.page) return a.page - b.page;
+        // 같은 줄(단) 판별: 세로 중심이 서로의 높이 55% 이내에 있으면 같은 줄
+        const ca = a.y + a.h / 2;
+        const cb = b.y + b.h / 2;
+        const tol = Math.max(a.h, b.h) * 0.55;
+        if (Math.abs(ca - cb) > tol) return ca - cb;
+        return a.x - b.x;
+      });
+    }
+
+    // ---------- 상태 머신 (Score Unrolling) ----------
+    function unrollScore() {
+      const measures = appState.measures;
+      if (!measures || measures.length === 0) {
+        return {
+          timeline: [],
+          warnings: ['등록된 마디가 없습니다. PDF를 업로드하거나 마디를 직접 그려주세요.'],
+        };
+      }
+
+      const timeline = [];
+      const warnings = [];
+      const MAX_STEPS = 500;
+
+      const hasSegno = measures.some(m => m.segno);
+      const hasCoda = measures.some(m => m.coda);
+      const hasToCoda = measures.some(m => m.toCoda);
+      const hasFine = measures.some(m => m.fine);
+      const hasDs = measures.some(m => !!m.dsType);
+      const hasDc = measures.some(m => !!m.dcType);
+
+      if (hasDs && !hasSegno) warnings.push('D.S. 기호가 있지만 세뇨(𝄋) 위치가 지정되지 않았습니다.');
+      if ((measures.some(m => m.dsType === 'D.S. al Coda' || m.dcType === 'D.C. al Coda') || hasToCoda) && !hasCoda) {
+        warnings.push('코다로 이동하는 기호가 있지만 코다(𝄌) 도착 위치가 지정되지 않았습니다.');
+      }
+      if (measures.some(m => m.dsType === 'D.S. al Fine' || m.dcType === 'D.C. al Fine') && !hasFine) {
+        warnings.push('al Fine 기호가 있지만 Fine 위치가 지정되지 않았습니다.');
+      }
+      if (hasCoda && !hasToCoda && !hasDs && !hasDc) {
+        warnings.push('코다(𝄌)가 있지만 To Coda 또는 D.S./D.C. al Coda 기호가 없습니다.');
+      }
+
+      const repeatCounts = new Map();
+      const passTracker = new Map();
+      const triggeredJumps = new Set();
+
+      let dsDcActive = false;
+      let pendingTarget = null; // 'coda' | 'fine' | null
+      let currentBpm = Number(appState.bpm) || 108;
+      let currentTimeSig = appState.defaultTimeSig || '4/4';
+
+      const findNearestRepeatStart = (endIdx) => {
+        for (let k = endIdx; k >= 0; k--) {
+          if (measures[k].repeatStart) return k;
+        }
+        return 0;
+      };
+
+      let idx = 0;
+      let steps = 0;
+
+      while (idx >= 0 && idx < measures.length && steps < MAX_STEPS) {
+        const m = measures[idx];
+        const voltaArr = Array.isArray(m.volta) ? m.volta : [];
+
+        // 볼타(1., 2., 3.) 회차 체크
+        if (voltaArr.length > 0) {
+          if (!(dsDcActive && appState.ignoreRepeatsAfterDsDc)) {
+            const startIdx = findNearestRepeatStart(idx);
+            const currentPass = passTracker.get(startIdx) || 1;
+            if (!voltaArr.includes(currentPass)) {
+              idx++;
+              continue;
+            }
+          } else {
+            // D.S./D.C. 이후 반복 생략 시, 뒤에 더 높은 볼타가 있으면 앞의 볼타는 건너뜀
+            const maxV = Math.max(...voltaArr);
+            let hasHigherLater = false;
+            for (let j = idx + 1; j < measures.length; j++) {
+              const nv = Array.isArray(measures[j].volta) ? measures[j].volta : [];
+              if (nv.length > 0) {
+                if (Math.max(...nv) > maxV) {
+                  hasHigherLater = true;
+                  break;
+                }
+              } else {
+                break;
+              }
+            }
+            if (hasHigherLater) {
+              idx++;
+              continue;
+            }
+          }
+        }
+
+        if (m.timeSig) currentTimeSig = m.timeSig;
+        if (m.bpmOverride && Number(m.bpmOverride) > 0) currentBpm = Number(m.bpmOverride);
+        const beats = parseTimeSigBeats(currentTimeSig);
+
+        const startKey = findNearestRepeatStart(idx);
+        const currentPass = passTracker.get(startKey) || 1;
+
+        const tags = [];
+        if (m.label) tags.push(m.label);
+        if (m.repeatStart) tags.push('|:');
+        if (m.segno) tags.push('𝄋');
+        if (m.coda) tags.push('𝄌');
+        if (voltaArr.length > 0) tags.push(voltaArr.join(',') + '.');
+        if (m.fermata) tags.push('𝄐');
+
+        const step = {
+          stepIndex: steps,
+          measureId: m.id,
+          measureIndex: idx,
+          measureNumber: idx + 1,
+          page: m.page,
+          timeSig: currentTimeSig,
+          beats,
+          bpm: currentBpm,
+          isFermata: !!m.fermata,
+          isRepeatPass: currentPass > 1 && !dsDcActive,
+          isAfterDsDc: dsDcActive,
+          isCoda: !!m.coda,
+          tags,
+          reason: dsDcActive ? 'D.S./D.C. 이후' : (currentPass > 1 ? `${currentPass}회차 반복` : '일반 진행'),
+          jumpType: null,
+          jumpTargetIdx: null,
+          jumpNote: '',
+        };
+
+        timeline.push(step);
+        steps++;
+
+        // 1) Fine 종료
+        if (m.fine && dsDcActive && pendingTarget === 'fine') {
+          step.jumpType = 'fine';
+          step.jumpNote = 'Fine (종료)';
+          break;
+        }
+
+        // 2) To Coda / Da Coda (D.S./D.C. 이후에만 활성화)
+        if (m.toCoda && dsDcActive && pendingTarget !== 'fine') {
+          const codaIdx = measures.findIndex(x => x.coda);
+          if (codaIdx >= 0 && !triggeredJumps.has('CODA_' + m.id)) {
+            triggeredJumps.add('CODA_' + m.id);
+            step.jumpType = 'coda';
+            step.jumpTargetIdx = codaIdx;
+            step.jumpNote = `𝄌 코다 (#${codaIdx + 1})로 점프`;
+            idx = codaIdx;
+            continue;
+          }
+        }
+
+        // 3) 도돌이표 끝 (:|)
+        const ignoreRepeatNow = dsDcActive && appState.ignoreRepeatsAfterDsDc;
+        if (m.repeatEnd && !ignoreRepeatNow) {
+          const totalAllowed = Math.max(2, Number(m.repeatCount) || 2);
+          const done = (repeatCounts.get(m.id) || 0) + 1;
+          repeatCounts.set(m.id, done);
+          if (done < totalAllowed) {
+            const backIdx = findNearestRepeatStart(idx);
+            passTracker.set(backIdx, done + 1);
+            step.jumpType = 'repeat';
+            step.jumpTargetIdx = backIdx;
+            step.jumpNote = `|: #${backIdx + 1}로 반복 (${done + 1}/${totalAllowed})`;
+            idx = backIdx;
+            continue;
+          }
+        }
+
+        // 4) D.S. (달 세뇨)
+        if (m.dsType && !triggeredJumps.has('DS_' + m.id)) {
+          const segnoIdx = measures.findIndex(x => x.segno);
+          if (segnoIdx >= 0) {
+            triggeredJumps.add('DS_' + m.id);
+            dsDcActive = true;
+            pendingTarget = m.dsType === 'D.S. al Coda' ? 'coda' : (m.dsType === 'D.S. al Fine' ? 'fine' : null);
+            if (!appState.ignoreRepeatsAfterDsDc) {
+              repeatCounts.clear();
+              passTracker.clear();
+            }
+            step.jumpType = 'ds';
+            step.jumpTargetIdx = segnoIdx;
+            step.jumpNote = `${m.dsType} → 𝄋 #${segnoIdx + 1}`;
+            idx = segnoIdx;
+            continue;
+          }
+        }
+
+        // 5) D.C. (다 카포)
+        if (m.dcType && !triggeredJumps.has('DC_' + m.id)) {
+          triggeredJumps.add('DC_' + m.id);
+          dsDcActive = true;
+          pendingTarget = m.dcType === 'D.C. al Coda' ? 'coda' : (m.dcType === 'D.C. al Fine' ? 'fine' : null);
+          if (!appState.ignoreRepeatsAfterDsDc) {
+            repeatCounts.clear();
+            passTracker.clear();
+          }
+          step.jumpType = 'dc';
+          step.jumpTargetIdx = 0;
+          step.jumpNote = `${m.dcType} → 처음(#1)`;
+          idx = 0;
+          continue;
+        }
+
+        idx++;
+      }
+
+      if (steps >= MAX_STEPS) {
+        warnings.push('무한 반복 가능성이 감지되어 500단계에서 자동 중단했습니다. 반복/점프 기호를 점검해 주세요.');
+      }
+
+      if (timeline.length > 0 && !timeline[timeline.length - 1].jumpType) {
+        timeline[timeline.length - 1].jumpType = 'end';
+        timeline[timeline.length - 1].jumpNote = '연주 끝';
+      }
+
+      return { timeline, warnings };
+    }
+
+    function recalculateAndRender() {
+      sortMeasures();
+      const { timeline, warnings } = unrollScore();
+      appState.timeline = timeline;
+      appState.warnings = warnings;
+      if (appState.currentStepIdx >= timeline.length) {
+        appState.currentStepIdx = Math.max(0, timeline.length - 1);
+      }
+      renderMeasureOverlays();
+      updateQuickBarUI();
+      updateInspectorUI();
+      renderTimelineUI();
+      renderDiagnosticsUI();
+      updateFooterInfo();
+      updateFloatingSymbolBar();
+    }
+
+    // ---------- 내장 3페이지 데모 악보 ----------
+    function loadDemoScore() {
+      stopPlayback();
+      appState.mode = 'demo';
+      appState.currentFileName = 'Demo_Etude.pdf';
+      appState.currentDocId = null;
+      appState.totalPages = 3;
+      appState.currentPage = 1;
+      appState.pageAspects = { 1: 0.72, 2: 0.72, 3: 0.72 };
+      appState.pdfDoc = null;
+      appState.pageCanvasCache.clear();
+      appState.bpm = 108;
+      appState.defaultTimeSig = '4/4';
+      appState.refHeight = 0.14;
+      appState.selectedMeasureId = null;
+      appState.lastBatchIds = [];
+      document.getElementById('inpBpm').value = '108';
+      document.getElementById('lblScoreName').textContent = 'Demo_Etude.pdf (데모 악보)';
+      updateRefHeightLabel();
+
+      const ms = [];
+      // 1페이지: 2줄 × 4마디 (#1~#8)
+      const p1Rows = [0.24, 0.56];
+      const p1w = 0.21;
+      const p1x0 = 0.08;
+      for (let r = 0; r < 2; r++) {
+        for (let c = 0; c < 4; c++) {
+          const n = r * 4 + c + 1;
+          ms.push(createMeasureObj({
+            page: 1,
+            x: p1x0 + c * p1w,
+            y: p1Rows[r],
+            w: p1w,
+            h: 0.14,
+            label: n === 1 ? 'Intro' : (n === 3 ? 'A' : ''),
+            repeatStart: n === 1,
+            repeatEnd: n === 7,
+            repeatCount: 2,
+            volta: n === 7 ? [1] : (n === 8 ? [2] : []),
+            segno: n === 3,
+            toCoda: n === 6,
+          }));
+        }
+      }
+      // 2페이지: 2줄 × 3마디 (#9~#14)
+      const p2Rows = [0.22, 0.54];
+      const p2w = 0.28;
+      for (let r = 0; r < 2; r++) {
+        for (let c = 0; c < 3; c++) {
+          const n = 9 + r * 3 + c;
+          ms.push(createMeasureObj({
+            page: 2,
+            x: 0.08 + c * p2w,
+            y: p2Rows[r],
+            w: p2w,
+            h: 0.14,
+            label: n === 9 ? 'B' : '',
+            timeSig: n === 9 ? '3/4' : (n === 12 ? '4/4' : ''),
+            bpmOverride: n === 9 ? '120' : (n === 12 ? '108' : ''),
+            fermata: n === 13,
+            dsType: n === 14 ? 'D.S. al Coda' : '',
+          }));
+        }
+      }
+      // 3페이지: 1줄 × 4마디 (#15~#18)
+      for (let c = 0; c < 4; c++) {
+        const n = 15 + c;
+        ms.push(createMeasureObj({
+          page: 3,
+          x: 0.08 + c * 0.21,
+          y: 0.28,
+          w: 0.21,
+          h: 0.14,
+          label: n === 15 ? 'Coda' : '',
+          coda: n === 15,
+          fermata: n === 17,
+          fine: n === 18,
+        }));
+      }
+
+      appState.measures = ms;
+      renderCurrentPage();
+      recalculateAndRender();
+    }
+
+    function drawStaffLines(ctx, x, y, w, h, lineCount = 5) {
+      const top = y + h * 0.26;
+      const bot = y + h * 0.74;
+      const gap = (bot - top) / (lineCount - 1);
+      ctx.strokeStyle = '#334155';
+      ctx.lineWidth = 1.4;
+      for (let i = 0; i < lineCount; i++) {
+        const ly = top + i * gap;
+        ctx.beginPath();
+        ctx.moveTo(x, ly);
+        ctx.lineTo(x + w, ly);
+        ctx.stroke();
+      }
+      return { top, bot, gap };
+    }
+
+    function drawFakeNotes(ctx, x, y, w, h, seed, isFermata) {
+      const { top, gap } = { top: y + h * 0.26, gap: (h * 0.48) / 4 };
+      ctx.fillStyle = '#0f172a';
+      ctx.strokeStyle = '#0f172a';
+      ctx.lineWidth = 1.6;
+      const count = 4;
+      for (let i = 0; i < count; i++) {
+        const nx = x + w * (0.2 + i * 0.2);
+        const step = ((seed * 3 + i * 2) % 7) - 1;
+        const ny = top + step * (gap * 0.5);
+        ctx.beginPath();
+        ctx.ellipse(nx, ny, 5.5, 4, -0.3, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.beginPath();
+        ctx.moveTo(nx + 5, ny);
+        ctx.lineTo(nx + 5, ny - 26);
+        ctx.stroke();
+      }
+      if (isFermata) {
+        ctx.font = 'bold 20px serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('𝄐', x + w * 0.5, top - 12);
+      }
+    }
+
+    function renderDemoPageCanvas(canvas, pageNum) {
+      const W = 900;
+      const H = 1250;
+      canvas.width = W;
+      canvas.height = H;
+      const ctx = canvas.getContext('2d');
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, W, H);
+
+      ctx.fillStyle = '#0f172a';
+      ctx.textAlign = 'center';
+      if (pageNum === 1) {
+        ctx.font = 'bold 34px Georgia, serif';
+        ctx.fillText('ScoreFlow Demo Etude', W / 2, 100);
+        ctx.font = '16px sans-serif';
+        ctx.fillStyle = '#475569';
+        ctx.fillText('도돌이표 · 1/2번 볼타 · 세뇨 · D.S. al Coda · 코다 · 템포/박자 변화 데모 (♩ = 108)', W / 2, 134);
+      } else {
+        ctx.font = 'bold 20px Georgia, serif';
+        ctx.fillStyle = '#334155';
+        ctx.fillText(`ScoreFlow Demo Etude — ${pageNum}페이지`, W / 2, 85);
+      }
+
+      const pageMs = appState.measures.filter(m => m.page === pageNum);
+      pageMs.forEach((m, idx) => {
+        const x = m.x * W;
+        const y = m.y * H;
+        const w = m.w * W;
+        const h = m.h * H;
+        drawStaffLines(ctx, x, y, w, h, 5);
+
+        // Barlines
+        ctx.strokeStyle = '#0f172a';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(x, y + h * 0.26);
+        ctx.lineTo(x, y + h * 0.74);
+        ctx.moveTo(x + w, y + h * 0.26);
+        ctx.lineTo(x + w, y + h * 0.74);
+        ctx.stroke();
+
+        // Repeat markers
+        if (m.repeatStart) {
+          ctx.fillStyle = '#0f172a';
+          ctx.fillRect(x, y + h * 0.26, 4, h * 0.48);
+          ctx.beginPath();
+          ctx.arc(x + 12, y + h * 0.42, 3.2, 0, Math.PI * 2);
+          ctx.arc(x + 12, y + h * 0.58, 3.2, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        if (m.repeatEnd) {
+          ctx.fillStyle = '#0f172a';
+          ctx.fillRect(x + w - 4, y + h * 0.26, 4, h * 0.48);
+          ctx.beginPath();
+          ctx.arc(x + w - 12, y + h * 0.42, 3.2, 0, Math.PI * 2);
+          ctx.arc(x + w - 12, y + h * 0.58, 3.2, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        if (Array.isArray(m.volta) && m.volta.length > 0) {
+          ctx.strokeStyle = '#0f172a';
+          ctx.lineWidth = 1.6;
+          ctx.beginPath();
+          ctx.moveTo(x + 3, y + h * 0.16);
+          ctx.lineTo(x + 3, y + h * 0.05);
+          ctx.lineTo(x + w - 4, y + h * 0.05);
+          ctx.stroke();
+          ctx.font = 'bold 14px sans-serif';
+          ctx.fillStyle = '#0f172a';
+          ctx.textAlign = 'left';
+          ctx.fillText(m.volta.join(',') + '.', x + 9, y + h * 0.16);
+        }
+        if (m.segno) {
+          ctx.font = 'bold 26px serif';
+          ctx.fillStyle = '#9333ea';
+          ctx.textAlign = 'left';
+          ctx.fillText('𝄋', x + 8, y + h * 0.06);
+        }
+        if (m.coda) {
+          ctx.font = 'bold 26px serif';
+          ctx.fillStyle = '#d97706';
+          ctx.textAlign = 'left';
+          ctx.fillText('𝄌 CODA', x + 6, y + h * 0.06);
+        }
+        if (m.toCoda) {
+          ctx.font = 'bold 14px sans-serif';
+          ctx.fillStyle = '#ea580c';
+          ctx.textAlign = 'right';
+          ctx.fillText('To Coda 𝄌', x + w - 4, y + h * 0.06);
+        }
+        if (m.dsType) {
+          ctx.font = 'bold 14px serif';
+          ctx.fillStyle = '#9333ea';
+          ctx.textAlign = 'right';
+          ctx.fillText(m.dsType, x + w - 4, y + h * 0.96);
+        }
+        if (m.fine) {
+          ctx.font = 'bold 15px serif';
+          ctx.fillStyle = '#e11d48';
+          ctx.textAlign = 'right';
+          ctx.fillText('Fine', x + w - 4, y + h * 0.96);
+        }
+        if (m.label) {
+          ctx.font = 'bold 15px sans-serif';
+          ctx.fillStyle = '#0f172a';
+          ctx.textAlign = 'left';
+          ctx.fillText(`[${m.label}]`, x + 4, y - 16);
+        }
+        if (m.timeSig || m.bpmOverride) {
+          ctx.font = 'bold 13px sans-serif';
+          ctx.fillStyle = '#4f46e5';
+          ctx.textAlign = 'left';
+          const info = [m.timeSig, m.bpmOverride ? `♩=${m.bpmOverride}` : ''].filter(Boolean).join(' ');
+          ctx.fillText(info, x + 28, y + h * 0.14);
+        }
+
+        drawFakeNotes(ctx, x, y, w, h, pageNum * 10 + idx, m.fermata);
+      });
+
+      ctx.font = '13px sans-serif';
+      ctx.fillStyle = '#64748b';
+      ctx.textAlign = 'center';
+      ctx.fillText(`${pageNum} / ${appState.totalPages}`, W / 2, H - 36);
+    }
+
+    // 모바일/원본 PDF 없는 환경용 동기화 시트 뷰어
+    function renderSheetOnlyCanvas(canvas, pageNum) {
+      const aspect = appState.pageAspects[pageNum] || 0.72;
+      const W = 900;
+      const H = Math.round(W / aspect);
+      canvas.width = W;
+      canvas.height = H;
+      const ctx = canvas.getContext('2d');
+      ctx.fillStyle = '#f8fafc';
+      ctx.fillRect(0, 0, W, H);
+
+      ctx.fillStyle = '#0f172a';
+      ctx.textAlign = 'center';
+      ctx.font = 'bold 24px sans-serif';
+      ctx.fillText(appState.currentFileName, W / 2, 56);
+      ctx.font = '13px sans-serif';
+      ctx.fillStyle = '#64748b';
+      ctx.fillText(`동기화 시트 뷰어 · ${pageNum} / ${appState.totalPages} 페이지 (PDF 파일을 올리면 원본 배경과 겹쳐집니다)`, W / 2, 82);
+
+      const pageMs = appState.measures.filter(m => m.page === pageNum);
+      pageMs.forEach((m) => {
+        const x = m.x * W;
+        const y = m.y * H;
+        const w = m.w * W;
+        const h = m.h * H;
+        drawStaffLines(ctx, x, y, w, h, 5);
+        ctx.strokeStyle = '#334155';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(x, y + h * 0.26, w, h * 0.48);
+
+        if (m.label) {
+          ctx.font = 'bold 14px sans-serif';
+          ctx.fillStyle = '#0f172a';
+          ctx.textAlign = 'left';
+          ctx.fillText(m.label, x + 4, y + h * 0.16);
+        }
+      });
+    }
+
+    async function getOrRenderPdfPageCanvas(pageNum) {
+      if (appState.pageCanvasCache.has(pageNum)) {
+        return appState.pageCanvasCache.get(pageNum);
+      }
+      const page = await appState.pdfDoc.getPage(pageNum);
+      const viewport = page.getViewport({ scale: 2.0 });
+      const off = document.createElement('canvas');
+      off.width = viewport.width;
+      off.height = viewport.height;
+      await page.render({ canvasContext: off.getContext('2d'), viewport }).promise;
+      appState.pageAspects[pageNum] = viewport.width / viewport.height;
+      appState.pageCanvasCache.set(pageNum, off);
+      return off;
+    }
+
+    async function renderCurrentPage() {
+      const canvas = document.getElementById('scoreCanvas');
+      const stageWrap = document.getElementById('stageWrap');
+      if (!canvas || !stageWrap) return;
+
+      stageWrap.style.maxWidth = `${Math.round(860 * appState.zoom)}px`;
+      stageWrap.style.width = `${Math.round(100 * appState.zoom)}%`;
+
+      if (appState.mode === 'demo') {
+        renderDemoPageCanvas(canvas, appState.currentPage);
+      } else if (appState.mode === 'sheet') {
+        renderSheetOnlyCanvas(canvas, appState.currentPage);
+      } else if (appState.mode === 'pdf' && appState.pdfDoc) {
+        const off = await getOrRenderPdfPageCanvas(appState.currentPage);
+        canvas.width = off.width;
+        canvas.height = off.height;
+        canvas.getContext('2d').drawImage(off, 0, 0);
+      }
+
+      document.getElementById('lblPageInfo').textContent = `${appState.currentPage} / ${appState.totalPages} 페이지`;
+      document.getElementById('btnPrevPage').disabled = appState.currentPage <= 1;
+      document.getElementById('btnNextPage').disabled = appState.currentPage >= appState.totalPages;
+      document.getElementById('lblZoom').textContent = `${Math.round(appState.zoom * 100)}%`;
+
+      renderMeasureOverlays();
+      updateFloatingSymbolBar();
+    }
+
+    // ---------- 마디 오버레이 렌더링 ----------
+    function getMeasureBadgeChips(m) {
+      const chips = [];
+      if (m.repeatStart) chips.push({ text: '|:', bg: '#0284c7' });
+      if (m.repeatEnd) chips.push({ text: `:|${(m.repeatCount || 2) > 2 ? 'x' + m.repeatCount : ''}`, bg: '#0369a1' });
+      if (Array.isArray(m.volta) && m.volta.length > 0) chips.push({ text: `${m.volta.join(',')}.`, bg: '#0d9488' });
+      if (m.segno) chips.push({ text: '𝄋', bg: '#9333ea' });
+      if (m.coda) chips.push({ text: '𝄌', bg: '#d97706' });
+      if (m.toCoda) chips.push({ text: 'ToCoda', bg: '#ea580c' });
+      if (m.dsType) chips.push({ text: m.dsType.replace(' al ', '→'), bg: '#7e22ce' });
+      if (m.dcType) chips.push({ text: m.dcType.replace(' al ', '→'), bg: '#6d28d9' });
+      if (m.fine) chips.push({ text: 'Fine', bg: '#e11d48' });
+      if (m.fermata) chips.push({ text: '𝄐', bg: '#4f46e5' });
+      if (m.timeSig) chips.push({ text: m.timeSig, bg: '#4338ca' });
+      if (m.bpmOverride) chips.push({ text: `♩${m.bpmOverride}`, bg: '#047857' });
+      return chips;
+    }
+
+    function renderMeasureOverlays() {
+      const layer = document.getElementById('overlayLayer');
+      if (!layer) return;
+      layer.innerHTML = '';
+
+      const activeStep = appState.timeline[appState.currentStepIdx];
+      const activeId = (appState.isPlaying || appState.currentStepIdx > 0) && activeStep ? activeStep.measureId : null;
+
+      appState.measures.forEach((m, globalIdx) => {
+        if (m.page !== appState.currentPage) return;
+
+        const box = document.createElement('div');
+        box.className = 'measure-box';
+        box.dataset.id = m.id;
+        box.style.left = `${m.x * 100}%`;
+        box.style.top = `${m.y * 100}%`;
+        box.style.width = `${m.w * 100}%`;
+        box.style.height = `${m.h * 100}%`;
+
+        if (m.id === appState.selectedMeasureId) box.classList.add('is-selected');
+        if (m.id === activeId && appState.isPlaying) box.classList.add('is-active');
+        if (appState.lastBatchIds.includes(m.id) && m.id !== appState.selectedMeasureId) {
+          box.classList.add('is-batch-hl');
+        }
+
+        // 커서 설정
+        if (appState.tool === 'select') box.style.cursor = 'pointer';
+        else if (appState.tool === 'edit') box.style.cursor = 'move';
+        else if (appState.tool === 'tagDrag') box.style.cursor = 'crosshair';
+        else box.style.cursor = 'crosshair';
+
+        // 상단 마디 번호
+        const numEl = document.createElement('div');
+        numEl.className = 'measure-badge-num';
+        numEl.textContent = m.label ? `#${globalIdx + 1} ${m.label}` : `#${globalIdx + 1}`;
+        box.appendChild(numEl);
+
+        // 상단 우측 기호 배지들
+        const chips = getMeasureBadgeChips(m);
+        if (chips.length > 0) {
+          const row = document.createElement('div');
+          row.className = 'measure-badges-row';
+          chips.forEach(ch => {
+            const sp = document.createElement('span');
+            sp.className = 'sym-chip';
+            sp.style.backgroundColor = ch.bg;
+            sp.textContent = ch.text;
+            row.appendChild(sp);
+          });
+          box.appendChild(row);
+        }
+
+        // 바깥쪽 하단 진행 게이지 (음표/TAB 숫자를 절대 가리지 않음)
+        if (m.id === activeId && appState.isPlaying) {
+          const track = document.createElement('div');
+          track.className = 'measure-progress-track';
+          const fill = document.createElement('div');
+          fill.className = 'measure-progress-fill';
+          fill.id = 'activeProgressFill';
+          track.appendChild(fill);
+          box.appendChild(track);
+        }
+
+        // 이동·크기 조절 모드 핸들
+        if (appState.tool === 'edit' && m.id === appState.selectedMeasureId) {
+          ['nw', 'ne', 'sw', 'se', 'w', 'e'].forEach(dir => {
+            const h = document.createElement('div');
+            h.className = `resize-handle handle-${dir}`;
+            h.dataset.handle = dir;
+            h.dataset.id = m.id;
+            box.appendChild(h);
+          });
+        }
+
+        layer.appendChild(box);
+      });
+    }
+
+    // ---------- 선택 마디 플로팅 기호 툴바 ----------
+    function updateFloatingSymbolBar() {
+      const bar = document.getElementById('floatingSymbolBar');
+      const stageWrap = document.getElementById('stageWrap');
+      if (!bar || !stageWrap) return;
+
+      const m = appState.measures.find(x => x.id === appState.selectedMeasureId);
+      if (!m || m.page !== appState.currentPage || appState.isPlaying || appState.tool === 'tagDrag') {
+        bar.classList.add('hidden');
+        return;
+      }
+
+      const items = [
+        { sym: 'repeatStart', label: '|:', active: m.repeatStart },
+        { sym: 'repeatEnd', label: ':|', active: m.repeatEnd },
+        { sym: 'volta1', label: '1.', active: Array.isArray(m.volta) && m.volta.includes(1) },
+        { sym: 'volta2', label: '2.', active: Array.isArray(m.volta) && m.volta.includes(2) },
+        { sym: 'segno', label: '𝄋 세뇨', active: m.segno },
+        { sym: 'coda', label: '𝄌 코다', active: m.coda },
+        { sym: 'toCoda', label: 'To Coda', active: m.toCoda },
+        { sym: 'dsAlCoda', label: 'D.S. Coda', active: m.dsType === 'D.S. al Coda' },
+        { sym: 'dcAlCoda', label: 'D.C. Coda', active: m.dcType === 'D.C. al Coda' },
+        { sym: 'fine', label: 'Fine', active: m.fine },
+        { sym: 'fermata', label: '𝄐', active: m.fermata },
+      ];
+
+      bar.innerHTML = '';
+      items.forEach(it => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = `float-btn ${it.active ? 'active' : ''}`;
+        b.textContent = it.label;
+        b.addEventListener('pointerdown', (e) => e.stopPropagation());
+        b.addEventListener('click', (e) => {
+          e.stopPropagation();
+          applySymbolToMeasure(m, it.sym, true);
+          recalculateAndRender();
+        });
+        bar.appendChild(b);
+      });
+
+      const delBtn = document.createElement('button');
+      delBtn.type = 'button';
+      delBtn.className = 'float-btn text-rose-300 border-rose-500/40';
+      delBtn.textContent = '🗑️';
+      delBtn.title = '이 마디 삭제';
+      delBtn.addEventListener('pointerdown', (e) => e.stopPropagation());
+      delBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        deleteSelectedMeasure();
+      });
+      bar.appendChild(delBtn);
+
+      bar.classList.remove('hidden');
+
+      // 위치 계산 (마디 바로 위, 공간 부족 시 아래)
+      const stageW = stageWrap.clientWidth || 800;
+      const stageH = stageWrap.clientHeight || 1000;
+      const barW = bar.offsetWidth || 320;
+      const barH = bar.offsetHeight || 40;
+
+      const leftPx = clamp(m.x * stageW, 6, Math.max(6, stageW - barW - 6));
+      let topPx = m.y * stageH - barH - 22;
+      if (topPx < 6) {
+        topPx = (m.y + m.h) * stageH + 12;
+      }
+      topPx = clamp(topPx, 6, Math.max(6, stageH - barH - 6));
+
+      bar.style.left = `${leftPx}px`;
+      bar.style.top = `${topPx}px`;
+    }
+
+    // ---------- 기호 적용 헬퍼 ----------
+    function applySymbolToMeasure(m, sym, toggle = true) {
+      if (!m) return;
+      if (!Array.isArray(m.volta)) m.volta = [];
+      switch (sym) {
+        case 'repeatStart': m.repeatStart = toggle ? !m.repeatStart : true; break;
+        case 'repeatEnd': m.repeatEnd = toggle ? !m.repeatEnd : true; break;
+        case 'volta1':
+          if (m.volta.includes(1)) { if (toggle) m.volta = m.volta.filter(v => v !== 1); }
+          else m.volta = [...m.volta, 1].sort((a, b) => a - b);
+          break;
+        case 'volta2':
+          if (m.volta.includes(2)) { if (toggle) m.volta = m.volta.filter(v => v !== 2); }
+          else m.volta = [...m.volta, 2].sort((a, b) => a - b);
+          break;
+        case 'segno': m.segno = toggle ? !m.segno : true; break;
+        case 'coda': m.coda = toggle ? !m.coda : true; break;
+        case 'toCoda': m.toCoda = toggle ? !m.toCoda : true; break;
+        case 'dsAlCoda': m.dsType = (toggle && m.dsType === 'D.S. al Coda') ? '' : 'D.S. al Coda'; break;
+        case 'dsAlFine': m.dsType = (toggle && m.dsType === 'D.S. al Fine') ? '' : 'D.S. al Fine'; break;
+        case 'dcAlCoda': m.dcType = (toggle && m.dcType === 'D.C. al Coda') ? '' : 'D.C. al Coda'; break;
+        case 'dcAlFine': m.dcType = (toggle && m.dcType === 'D.C. al Fine') ? '' : 'D.C. al Fine'; break;
+        case 'fine': m.fine = toggle ? !m.fine : true; break;
+        case 'fermata': m.fermata = toggle ? !m.fermata : true; break;
+        case 'clearMarks':
+          m.repeatStart = false;
+          m.repeatEnd = false;
+          m.volta = [];
+          m.segno = false;
+          m.coda = false;
+          m.toCoda = false;
+          m.dsType = '';
+          m.dcType = '';
+          m.fine = false;
+          m.fermata = false;
+          break;
+      }
+    }
+
+    function applyQuickSymbolFromBar(sym) {
+      if (appState.tool === 'tagDrag') {
+        appState.tagDragSym = sym;
+        updateQuickBarUI();
+        return;
+      }
+      // 도돌이표 구간 버튼: 방금 한 줄 일괄 그리기한 배치가 있으면 시작~끝에 걸기
+      if (sym === 'repeatRange') {
+        const batch = appState.measures.filter(m => appState.lastBatchIds.includes(m.id));
+        if (batch.length >= 2) {
+          batch[0].repeatStart = true;
+          batch[batch.length - 1].repeatEnd = true;
+          recalculateAndRender();
+          showToast('방금 그린 줄의 처음(|:)과 끝(:|)에 도돌이표를 걸었습니다!', 'success');
+          return;
+        }
+        const sel = appState.measures.find(m => m.id === appState.selectedMeasureId);
+        if (sel) {
+          sel.repeatStart = true;
+          sel.repeatEnd = true;
+          recalculateAndRender();
+          showToast('선택된 마디에 도돌이표(|: :|)를 걸었습니다. 여러 마디는 "기호 드래그" 모드를 쓰세요!', 'info');
+        } else {
+          showToast('먼저 마디를 선택하거나 "🏷️ 기호 드래그" 모드로 여러 마디를 드래그하세요.', 'warn');
+        }
+        return;
+      }
+
+      const sel = appState.measures.find(m => m.id === appState.selectedMeasureId);
+      if (!sel) {
+        showToast('먼저 기호를 넣을 마디를 클릭해 선택해 주세요.', 'warn');
+        return;
+      }
+      applySymbolToMeasure(sel, sym, true);
+      recalculateAndRender();
+    }
+
+    function updateQuickBarUI() {
+      const lbl = document.getElementById('lblQuickBarTarget');
+      const btns = document.querySelectorAll('.qsym-btn');
+      if (!lbl) return;
+
+      if (appState.tool === 'tagDrag') {
+        lbl.textContent = '🏷️ 드래그로 찍을 기호:';
+        lbl.className = 'text-[11px] font-bold text-rose-200 shrink-0 px-2 py-0.5 rounded-lg bg-rose-500/20 border border-rose-500/40';
+        btns.forEach(b => {
+          const active = b.dataset.qsym === appState.tagDragSym;
+          b.classList.toggle('bg-rose-600', active);
+          b.classList.toggle('text-white', active);
+          b.classList.toggle('border-rose-300', active);
+          b.classList.toggle('bg-slate-800', !active);
+        });
+        return;
+      }
+
+      const idx = appState.measures.findIndex(m => m.id === appState.selectedMeasureId);
+      const sel = idx >= 0 ? appState.measures[idx] : null;
+      if (sel) {
+        lbl.textContent = `선택: 마디 #${idx + 1}`;
+        lbl.className = 'text-[11px] font-bold text-amber-300 shrink-0 px-2 py-0.5 rounded-lg bg-amber-500/15 border border-amber-500/40';
+      } else {
+        lbl.textContent = '마디를 선택하세요';
+        lbl.className = 'text-[11px] font-semibold text-slate-400 shrink-0 px-2 py-0.5 rounded-lg bg-slate-900 border border-slate-700';
+      }
+
+      btns.forEach(b => {
+        b.classList.remove('bg-rose-600', 'border-rose-300');
+        const sym = b.dataset.qsym;
+        let active = false;
+        if (sel) {
+          if (sym === 'repeatStart') active = sel.repeatStart;
+          else if (sym === 'repeatEnd') active = sel.repeatEnd;
+          else if (sym === 'volta1') active = Array.isArray(sel.volta) && sel.volta.includes(1);
+          else if (sym === 'volta2') active = Array.isArray(sel.volta) && sel.volta.includes(2);
+          else if (sym === 'segno') active = sel.segno;
+          else if (sym === 'coda') active = sel.coda;
+          else if (sym === 'toCoda') active = sel.toCoda;
+          else if (sym === 'dsAlCoda') active = sel.dsType === 'D.S. al Coda';
+          else if (sym === 'dsAlFine') active = sel.dsType === 'D.S. al Fine';
+          else if (sym === 'dcAlCoda') active = sel.dcType === 'D.C. al Coda';
+          else if (sym === 'dcAlFine') active = sel.dcType === 'D.C. al Fine';
+          else if (sym === 'fine') active = sel.fine;
+          else if (sym === 'fermata') active = sel.fermata;
+        }
+        b.classList.toggle('bg-amber-600', active);
+        b.classList.toggle('border-amber-300', active);
+        b.classList.toggle('text-white', active);
+        b.classList.toggle('bg-slate-800', !active);
+      });
+    }
+
+    function updateRefHeightLabel() {
+      const el = document.getElementById('lblRefHeight');
+      if (!el) return;
+      el.textContent = appState.refHeight ? `(${Math.round(appState.refHeight * 100)}%)` : '(자동)';
+    }
+
+    function deleteSelectedMeasure() {
+      if (!appState.selectedMeasureId) {
+        showToast('삭제할 마디를 먼저 선택해 주세요.', 'warn');
+        return;
+      }
+      appState.measures = appState.measures.filter(m => m.id !== appState.selectedMeasureId);
+      appState.lastBatchIds = appState.lastBatchIds.filter(id => id !== appState.selectedMeasureId);
+      appState.selectedMeasureId = null;
+      recalculateAndRender();
+      showToast('선택한 마디를 삭제했습니다.', 'info');
+    }
+
+    // ---------- 픽셀 투영 기반 자동 마디 탐지 ----------
+    function autoDetectMeasuresOnPage(canvas, pageNum, staffMode, barSensitivity) {
+      const w = canvas.width;
+      const h = canvas.height;
+      const ctx = canvas.getContext('2d', { willReadFrequently: true });
+      const data = ctx.getImageData(0, 0, w, h).data;
+
+      // 그레이스케일 어두운 픽셀 판별
+      const isDark = (x, y) => {
+        const i = (y * w + x) * 4;
+        return (data[i] * 0.299 + data[i + 1] * 0.587 + data[i + 2] * 0.114) < 185;
+      };
+
+      // 1) 수평 투영: 오선/6선 TAB 줄 찾기
+      const rowRatio = new Float32Array(h);
+      const xStep = w > 1200 ? 2 : 1;
+      const xSamples = Math.ceil(w / xStep);
+      for (let y = 0; y < h; y++) {
+        let dark = 0;
+        for (let x = 0; x < w; x += xStep) {
+          if (isDark(x, y)) dark++;
+        }
+        rowRatio[y] = dark / xSamples;
+      }
+
+      const lineThreshold = 0.28;
+      const hLines = [];
+      let inLine = false, startY = 0;
+      for (let y = 0; y < h; y++) {
+        if (rowRatio[y] >= lineThreshold && !inLine) {
+          inLine = true;
+          startY = y;
+        } else if (rowRatio[y] < lineThreshold && inLine) {
+          inLine = false;
+          hLines.push(Math.round((startY + y - 1) / 2));
+        }
+      }
+
+      // 가까운 가로선들을 하나의 보표(단)로 묶기
+      const maxLineGap = Math.max(12, h * 0.025);
+      const staffs = [];
+      for (const ly of hLines) {
+        if (staffs.length === 0 || ly - staffs[staffs.length - 1].bot > maxLineGap) {
+          staffs.push({ top: ly, bot: ly, count: 1 });
+        } else {
+          staffs[staffs.length - 1].bot = ly;
+          staffs[staffs.length - 1].count++;
+        }
+      }
+
+      // 노이즈 제거 (최소 3개 선 이상 & 일정 높이 이상)
+      let validStaffs = staffs.filter(s => s.count >= 3 && (s.bot - s.top) >= h * 0.018 && (s.bot - s.top) <= h * 0.20);
+
+      // 대보표(피아노 2줄) 모드일 때만 쌍으로 묶음
+      if (staffMode === 'grand' && validStaffs.length >= 2) {
+        const merged = [];
+        for (let i = 0; i < validStaffs.length; i++) {
+          const a = validStaffs[i];
+          const b = validStaffs[i + 1];
+          if (b && (b.top - a.bot) < Math.max(a.bot - a.top, b.bot - b.top) * 1.35) {
+            merged.push({ top: a.top, bot: b.bot, count: a.count + b.count });
+            i++;
+          } else {
+            merged.push(a);
+          }
+        }
+        validStaffs = merged;
+      }
+
+      const detected = [];
+      const minBarWidth = w * 0.055;
+
+      // 2) 각 보표(단) 내부에서 수직 마디선 찾기
+      for (const st of validStaffs) {
+        const stH = st.bot - st.top;
+        const barColThresh = barSensitivity; // 0.45 ~ 0.95
+
+        // 좌우 끝 찾기
+        let xLeft = 0, xRight = w - 1;
+        const sampleYs = [];
+        for (let k = 0; k < 5; k++) sampleYs.push(Math.round(st.top + (stH * k) / 4));
+        for (let x = 0; x < w; x++) {
+          let hits = 0;
+          for (const sy of sampleYs) if (isDark(x, sy)) hits++;
+          if (hits >= 3) { xLeft = x; break; }
+        }
+        for (let x = w - 1; x >= 0; x--) {
+          let hits = 0;
+          for (const sy of sampleYs) if (isDark(x, sy)) hits++;
+          if (hits >= 3) { xRight = x; break; }
+        }
+
+        const bars = [];
+        let inBar = false, bStart = 0;
+        for (let x = xLeft; x <= xRight; x++) {
+          let dark = 0;
+          for (let y = st.top; y <= st.bot; y++) {
+            if (isDark(x, y)) dark++;
+          }
+          const ratio = dark / Math.max(1, stH + 1);
+          if (ratio >= barColThresh && !inBar) {
+            inBar = true;
+            bStart = x;
+          } else if (ratio < barColThresh && inBar) {
+            inBar = false;
+            bars.push(Math.round((bStart + x - 1) / 2));
+          }
+        }
+        if (inBar) bars.push(bStart);
+
+        // 너무 가까운 선 병합 (두꺼운 도돌이표선/겹세로줄/TAB 앞쪽 선)
+        const cleanBars = [];
+        for (const bx of bars) {
+          if (cleanBars.length === 0) cleanBars.push(bx);
+          else if (bx - cleanBars[cleanBars.length - 1] < w * 0.022) {
+            cleanBars[cleanBars.length - 1] = Math.round((cleanBars[cleanBars.length - 1] + bx) / 2);
+          } else {
+            cleanBars.push(bx);
+          }
+        }
+        if (cleanBars.length === 0 || cleanBars[0] - xLeft > minBarWidth) cleanBars.unshift(xLeft);
+        if (xRight - cleanBars[cleanBars.length - 1] > minBarWidth) cleanBars.push(xRight);
+
+        const padY = stH * 0.16;
+        const ny = clamp((st.top - padY) / h, 0, 1);
+        const nh = clamp((stH + padY * 2) / h, 0.03, 1 - ny);
+
+        for (let i = 0; i < cleanBars.length - 1; i++) {
+          const segW = cleanBars[i + 1] - cleanBars[i];
+          if (segW < minBarWidth) continue;
+          detected.push(createMeasureObj({
+            page: pageNum,
+            x: cleanBars[i] / w,
+            y: ny,
+            w: segW / w,
+            h: nh,
+          }));
+        }
+      }
+      return detected;
+    }
+
+    async function runAutoDetectAllPages() {
+      if (appState.mode !== 'pdf' || !appState.pdfDoc) {
+        showToast('PDF를 연 상태에서 자동탐지를 사용할 수 있습니다.', 'info');
+        return;
+      }
+      const staffMode = document.getElementById('selStaffMode').value;
+      const sens = Number(document.getElementById('rngBarSens').value) / 100;
+      const next = [];
+      for (let p = 1; p <= appState.totalPages; p++) {
+        const c = await getOrRenderPdfPageCanvas(p);
+        const found = autoDetectMeasuresOnPage(c, p, staffMode, sens);
+        next.push(...found);
+      }
+      appState.measures = next;
+      appState.selectedMeasureId = null;
+      appState.lastBatchIds = [];
+      if (next.length > 0) appState.refHeight = next[0].h;
+      updateRefHeightLabel();
+      recalculateAndRender();
+      showToast(`총 ${appState.totalPages}페이지에서 ${next.length}개 마디를 탐지했습니다. 필요 시 수동으로 수정하세요!`, 'success');
+    }
+
+    // ---------- PDF 업로드 처리 ----------
+    async function handlePdfFile(file) {
+      if (!file || file.type !== 'application/pdf') {
+        showToast('PDF 파일만 업로드할 수 있습니다.', 'warn');
+        return;
+      }
+      stopPlayback();
+      showToast(`"${file.name}" PDF를 불러오는 중...`, 'info');
+      try {
+        const ab = await file.arrayBuffer();
+        const pdfDoc = await window.pdfjsLib.getDocument({ data: ab }).promise;
+
+        appState.mode = 'pdf';
+        appState.currentFileName = file.name;
+        appState.pdfDoc = pdfDoc;
+        appState.totalPages = pdfDoc.numPages;
+        appState.currentPage = 1;
+        appState.pageCanvasCache.clear();
+        appState.selectedMeasureId = null;
+        appState.lastBatchIds = [];
+        document.getElementById('lblScoreName').textContent = file.name;
+
+        // 먼저 1페이지 렌더링
+        await getOrRenderPdfPageCanvas(1);
+
+        // 저장된 동일 파일명 + 페이지수 설정이 있으면 자동 복원!
+        const matched = appState.savedScores.find(s =>
+          s.fileName === file.name && Number(s.totalPages) === Number(pdfDoc.numPages)
+        );
+        if (matched) {
+          applySavedScoreData(matched, true);
+          showToast(`저장해 둔 "${file.name}"의 마디·기호 설정(${matched.measures.length}마디)을 자동 복원했습니다!`, 'success');
+        } else {
+          appState.currentDocId = null;
+          await runAutoDetectAllPages();
+        }
+        await renderCurrentPage();
+      } catch (err) {
+        console.error(err);
+        showToast('PDF를 읽는 중 오류가 발생했습니다.', 'error');
+      }
+    }
+
+    // ---------- 포인터 드래그 / 그리기 / 이동 / 크기조절 / 기호 드래그 ----------
+    function setupCanvasInteractions() {
+      const overlay = document.getElementById('overlayLayer');
+      const preview = document.getElementById('dragPreviewLayer');
+      if (!overlay || !preview) return;
+
+      let drag = null;
+
+      function getNormPos(e) {
+        const rect = overlay.getBoundingClientRect();
+        return {
+          x: clamp((e.clientX - rect.left) / Math.max(1, rect.width), 0, 1),
+          y: clamp((e.clientY - rect.top) / Math.max(1, rect.height), 0, 1),
+        };
+      }
+
+      function getUnifiedRect(sx, sy, cx, cy) {
+        let x = Math.min(sx, cx);
+        let w = Math.abs(cx - sx);
+        let y = Math.min(sy, cy);
+        let h = Math.abs(cy - sy);
+        if (appState.unifyHeight && appState.refHeight) {
+          h = appState.refHeight;
+          const midY = (sy + cy) / 2;
+          y = clamp(midY - h / 2, 0, Math.max(0, 1 - h));
+        }
+        return { x, y, w, h };
+      }
+
+      function rectsIntersect(a, b) {
+        return !(a.x + a.w < b.x || b.x + b.w < a.x || a.y + a.h < b.y || b.y + b.h < a.y);
+      }
+
+      overlay.addEventListener('pointerdown', (e) => {
+        if (e.button !== 0 && e.pointerType === 'mouse') return;
+        const pos = getNormPos(e);
+
+        // 핸들 클릭 (크기 조절)
+        const handleEl = e.target.closest('.resize-handle');
+        if (handleEl && appState.tool === 'edit') {
+          const m = appState.measures.find(x => x.id === handleEl.dataset.id);
+          if (!m) return;
+          e.preventDefault();
+          overlay.setPointerCapture(e.pointerId);
+          drag = {
+            kind: 'resize',
+            handle: handleEl.dataset.handle,
+            measure: m,
+            orig: { x: m.x, y: m.y, w: m.w, h: m.h },
+            sx: pos.x, sy: pos.y,
+          };
+          return;
+        }
+
+        const boxEl = e.target.closest('.measure-box');
+
+        if (appState.tool === 'select') {
+          if (boxEl) {
+            appState.selectedMeasureId = boxEl.dataset.id;
+          } else {
+            appState.selectedMeasureId = null;
+          }
+          renderMeasureOverlays();
+          updateQuickBarUI();
+          updateInspectorUI();
+          updateFloatingSymbolBar();
+          return;
+        }
+
+        if (appState.tool === 'edit') {
+          if (boxEl) {
+            const m = appState.measures.find(x => x.id === boxEl.dataset.id);
+            if (!m) return;
+            appState.selectedMeasureId = m.id;
+            renderMeasureOverlays();
+            updateInspectorUI();
+            updateQuickBarUI();
+            e.preventDefault();
+            overlay.setPointerCapture(e.pointerId);
+            drag = {
+              kind: 'move',
+              measure: m,
+              orig: { x: m.x, y: m.y, w: m.w, h: m.h },
+              sx: pos.x, sy: pos.y,
+            };
+          } else {
+            appState.selectedMeasureId = null;
+            renderMeasureOverlays();
+            updateFloatingSymbolBar();
+          }
+          return;
+        }
+
+        if (appState.tool === 'draw' || appState.tool === 'rowSplit') {
+          e.preventDefault();
+          overlay.setPointerCapture(e.pointerId);
+          drag = { kind: appState.tool, sx: pos.x, sy: pos.y, cx: pos.x, cy: pos.y };
+          return;
+        }
+
+        if (appState.tool === 'tagDrag') {
+          e.preventDefault();
+          overlay.setPointerCapture(e.pointerId);
+          drag = { kind: 'tagDrag', sx: pos.x, sy: pos.y, cx: pos.x, cy: pos.y };
+        }
+      });
+
+      overlay.addEventListener('pointermove', (e) => {
+        if (!drag) return;
+        const pos = getNormPos(e);
+
+        if (drag.kind === 'draw' || drag.kind === 'rowSplit') {
+          drag.cx = pos.x;
+          drag.cy = pos.y;
+          const r = getUnifiedRect(drag.sx, drag.sy, drag.cx, drag.cy);
+          preview.innerHTML = '';
+          const div = document.createElement('div');
+          div.className = 'drag-preview-box';
+          div.style.left = `${r.x * 100}%`;
+          div.style.top = `${r.y * 100}%`;
+          div.style.width = `${r.w * 100}%`;
+          div.style.height = `${r.h * 100}%`;
+          if (drag.kind === 'rowSplit') {
+            const n = appState.rowSplitCount;
+            for (let i = 1; i < n; i++) {
+              const sub = document.createElement('div');
+              sub.className = 'drag-preview-sub';
+              sub.style.left = `${(i / n) * 100}%`;
+              div.appendChild(sub);
+            }
+          }
+          preview.appendChild(div);
+          return;
+        }
+
+        if (drag.kind === 'tagDrag') {
+          drag.cx = pos.x;
+          drag.cy = pos.y;
+          const r = {
+            x: Math.min(drag.sx, drag.cx),
+            y: Math.min(drag.sy, drag.cy),
+            w: Math.max(0.005, Math.abs(drag.cx - drag.sx)),
+            h: Math.max(0.005, Math.abs(drag.cy - drag.sy)),
+          };
+          preview.innerHTML = '';
+          const div = document.createElement('div');
+          div.className = 'drag-preview-box drag-preview-tag';
+          div.style.left = `${r.x * 100}%`;
+          div.style.top = `${r.y * 100}%`;
+          div.style.width = `${r.w * 100}%`;
+          div.style.height = `${r.h * 100}%`;
+          preview.appendChild(div);
+
+          document.querySelectorAll('.measure-box').forEach(el => {
+            const m = appState.measures.find(x => x.id === el.dataset.id);
+            if (!m) return;
+            el.classList.toggle('is-drag-hit', rectsIntersect(r, m));
+          });
+          return;
+        }
+
+        if (drag.kind === 'move') {
+          const dx = pos.x - drag.sx;
+          const dy = pos.y - drag.sy;
+          drag.measure.x = clamp(drag.orig.x + dx, 0, 1 - drag.measure.w);
+          drag.measure.y = clamp(drag.orig.y + dy, 0, 1 - drag.measure.h);
+          const el = overlay.querySelector(`.measure-box[data-id="${drag.measure.id}"]`);
+          if (el) {
+            el.style.left = `${drag.measure.x * 100}%`;
+            el.style.top = `${drag.measure.y * 100}%`;
+          }
+          updateFloatingSymbolBar();
+          return;
+        }
+
+        if (drag.kind === 'resize') {
+          const dx = pos.x - drag.sx;
+          const dy = pos.y - drag.sy;
+          const o = drag.orig;
+          let { x, y, w, h } = o;
+          const hd = drag.handle;
+          if (hd.includes('w')) { x = clamp(o.x + dx, 0, o.x + o.w - 0.025); w = o.x + o.w - x; }
+          if (hd.includes('e')) { w = clamp(o.w + dx, 0.025, 1 - o.x); }
+          if (hd.includes('n')) { y = clamp(o.y + dy, 0, o.y + o.h - 0.02); h = o.y + o.h - y; }
+          if (hd.includes('s')) { h = clamp(o.h + dy, 0.02, 1 - o.y); }
+          drag.measure.x = x; drag.measure.y = y; drag.measure.w = w; drag.measure.h = h;
+          const el = overlay.querySelector(`.measure-box[data-id="${drag.measure.id}"]`);
+          if (el) {
+            el.style.left = `${x * 100}%`;
+            el.style.top = `${y * 100}%`;
+            el.style.width = `${w * 100}%`;
+            el.style.height = `${h * 100}%`;
+          }
+          updateFloatingSymbolBar();
+        }
+      });
+
+      function finishDrag() {
+        if (!drag) return;
+        const d = drag;
+        drag = null;
+        preview.innerHTML = '';
+        document.querySelectorAll('.measure-box.is-drag-hit').forEach(el => el.classList.remove('is-drag-hit'));
+
+        if (d.kind === 'draw') {
+          const r = getUnifiedRect(d.sx, d.sy, d.cx, d.cy);
+          if (r.w >= 0.025 && (r.h >= 0.015 || (appState.unifyHeight && appState.refHeight))) {
+            const finalH = Math.max(0.02, r.h);
+            if (appState.unifyHeight && !appState.refHeight) {
+              appState.refHeight = finalH;
+              updateRefHeightLabel();
+            }
+            const nm = createMeasureObj({
+              page: appState.currentPage,
+              x: r.x, y: r.y, w: r.w, h: finalH,
+            });
+            appState.measures.push(nm);
+            appState.selectedMeasureId = nm.id;
+            appState.lastBatchIds = [nm.id];
+            recalculateAndRender();
+          }
+          return;
+        }
+
+        if (d.kind === 'rowSplit') {
+          const r = getUnifiedRect(d.sx, d.sy, d.cx, d.cy);
+          if (r.w >= 0.08 && (r.h >= 0.015 || (appState.unifyHeight && appState.refHeight))) {
+            const finalH = Math.max(0.02, r.h);
+            if (appState.unifyHeight && !appState.refHeight) {
+              appState.refHeight = finalH;
+              updateRefHeightLabel();
+            }
+            const count = appState.rowSplitCount;
+            const segW = r.w / count;
+            const newIds = [];
+            for (let i = 0; i < count; i++) {
+              const nm = createMeasureObj({
+                page: appState.currentPage,
+                x: r.x + i * segW,
+                y: r.y,
+                w: segW,
+                h: finalH,
+              });
+              appState.measures.push(nm);
+              newIds.push(nm.id);
+            }
+            appState.selectedMeasureId = newIds[0];
+            appState.lastBatchIds = newIds;
+            recalculateAndRender();
+            showToast(`${count}마디를 일괄 생성했습니다! 바로 위 기호 바로 기호를 넣어보세요.`, 'success');
+          }
+          return;
+        }
+
+        if (d.kind === 'tagDrag') {
+          const r = {
+            x: Math.min(d.sx, d.cx),
+            y: Math.min(d.sy, d.cy),
+            w: Math.max(0.008, Math.abs(d.cx - d.sx)),
+            h: Math.max(0.008, Math.abs(d.cy - d.sy)),
+          };
+          const hits = appState.measures.filter(m => m.page === appState.currentPage && rectsIntersect(r, m));
+          if (hits.length === 0) return;
+
+          const sym = appState.tagDragSym;
+          if (sym === 'repeatRange') {
+            hits[0].repeatStart = true;
+            hits[hits.length - 1].repeatEnd = true;
+            showToast(`선택한 ${hits.length}개 마디에 도돌이표 구간(|: ~ :|)을 적용했습니다.`, 'success');
+          } else {
+            const toggleSingle = hits.length === 1;
+            hits.forEach(m => applySymbolToMeasure(m, sym, toggleSingle));
+            showToast(`${hits.length}개 마디에 기호를 적용했습니다.`, 'success');
+          }
+          appState.selectedMeasureId = hits[0].id;
+          recalculateAndRender();
+          return;
+        }
+
+        if (d.kind === 'move' || d.kind === 'resize') {
+          if (d.kind === 'resize' && appState.unifyHeight) {
+            appState.refHeight = d.measure.h;
+            updateRefHeightLabel();
+          }
+          recalculateAndRender();
+        }
+      }
+
+      overlay.addEventListener('pointerup', finishDrag);
+      overlay.addEventListener('pointercancel', finishDrag);
+    }
+
+    // ---------- 우측 기호 편집기 / 타임라인 / 진단 UI ----------
+    function updateInspectorUI() {
+      const empty = document.getElementById('inspectorEmpty');
+      const form = document.getElementById('inspectorForm');
+      const idx = appState.measures.findIndex(m => m.id === appState.selectedMeasureId);
+      if (idx < 0) {
+        empty.classList.remove('hidden');
+        form.classList.add('hidden');
+        return;
+      }
+      const m = appState.measures[idx];
+      empty.classList.add('hidden');
+      form.classList.remove('hidden');
+
+      document.getElementById('inspMeasureTitle').textContent = `마디 #${idx + 1}`;
+      document.getElementById('inspMeasureMeta').textContent = `${m.page}페이지 · 위치 (${Math.round(m.x * 100)}%, ${Math.round(m.y * 100)}%)`;
+      document.getElementById('inspLabel').value = m.label || '';
+      document.getElementById('inspRepeatStart').checked = !!m.repeatStart;
+      document.getElementById('inspRepeatEnd').checked = !!m.repeatEnd;
+      document.getElementById('inspRepeatCount').value = String(m.repeatCount || 2);
+
+      const vArr = Array.isArray(m.volta) ? m.volta : [];
+      document.querySelectorAll('.insp-volta').forEach(cb => {
+        cb.checked = vArr.includes(Number(cb.dataset.volta));
+      });
+
+      document.getElementById('inspSegno').checked = !!m.segno;
+      document.getElementById('inspCoda').checked = !!m.coda;
+      document.getElementById('inspToCoda').checked = !!m.toCoda;
+      document.getElementById('inspFine').checked = !!m.fine;
+      document.getElementById('inspDsType').value = m.dsType || '';
+      document.getElementById('inspDcType').value = m.dcType || '';
+      document.getElementById('inspTimeSig').value = m.timeSig || '';
+      document.getElementById('inspBpmOverride').value = m.bpmOverride || '';
+      document.getElementById('inspFermata').checked = !!m.fermata;
+    }
+
+    function bindInspectorEvents() {
+      const getSel = () => appState.measures.find(m => m.id === appState.selectedMeasureId);
+      const onChange = (id, fn) => {
+        const el = document.getElementById(id);
+        if (!el) return;
+        el.addEventListener('change', () => { const m = getSel(); if (!m) return; fn(m, el); recalculateAndRender(); });
+      };
+
+      document.getElementById('inspLabel').addEventListener('input', (e) => {
+        const m = getSel(); if (!m) return;
+        m.label = e.target.value;
+        recalculateAndRender();
+      });
+      onChange('inspRepeatStart', (m, el) => m.repeatStart = el.checked);
+      onChange('inspRepeatEnd', (m, el) => m.repeatEnd = el.checked);
+      onChange('inspRepeatCount', (m, el) => m.repeatCount = Number(el.value) || 2);
+      document.querySelectorAll('.insp-volta').forEach(cb => {
+        cb.addEventListener('change', () => {
+          const m = getSel(); if (!m) return;
+          const v = [];
+          document.querySelectorAll('.insp-volta').forEach(x => { if (x.checked) v.push(Number(x.dataset.volta)); });
+          m.volta = v;
+          recalculateAndRender();
+        });
+      });
+      onChange('inspSegno', (m, el) => m.segno = el.checked);
+      onChange('inspCoda', (m, el) => m.coda = el.checked);
+      onChange('inspToCoda', (m, el) => m.toCoda = el.checked);
+      onChange('inspFine', (m, el) => m.fine = el.checked);
+      onChange('inspDsType', (m, el) => m.dsType = el.value);
+      onChange('inspDcType', (m, el) => m.dcType = el.value);
+      onChange('inspTimeSig', (m, el) => m.timeSig = el.value);
+      onChange('inspBpmOverride', (m, el) => m.bpmOverride = el.value.trim());
+      onChange('inspFermata', (m, el) => m.fermata = el.checked);
+
+      document.getElementById('btnInspDelete').addEventListener('click', deleteSelectedMeasure);
+      document.getElementById('chkIgnoreRepeatsAfterDs').addEventListener('change', (e) => {
+        appState.ignoreRepeatsAfterDsDc = e.target.checked;
+        recalculateAndRender();
+      });
+    }
+
+    function renderTimelineUI() {
+      const list = document.getElementById('timelineList');
+      const total = document.getElementById('lblTotalSteps');
+      if (!list || !total) return;
+      total.textContent = `총 ${appState.timeline.length}단계`;
+      list.innerHTML = '';
+
+      appState.timeline.forEach((step, i) => {
+        const row = document.createElement('button');
+        row.type = 'button';
+        const isCurrent = i === appState.currentStepIdx;
+        row.className = `w-full text-left px-2.5 py-2 rounded-lg border text-[11px] flex items-center justify-between gap-2 transition ${
+          isCurrent
+            ? 'bg-emerald-900/50 border-emerald-400 text-emerald-100'
+            : 'bg-slate-950 border-slate-800 hover:bg-slate-800 text-slate-300'
+        }`;
+
+        const left = document.createElement('div');
+        left.className = 'min-w-0';
+        const tagStr = step.tags.length > 0 ? ` [${step.tags.join(' ')}]` : '';
+        left.innerHTML = `<div class="font-bold truncate">${i + 1}. 마디 #${step.measureNumber}${tagStr}</div>
+          <div class="text-[10px] ${step.jumpType && step.jumpType !== 'end' ? 'text-amber-300 font-semibold' : 'text-slate-400'} truncate">
+            ${step.timeSig} · ♩${step.bpm} · ${step.jumpNote || step.reason}
+          </div>`;
+
+        const badge = document.createElement('span');
+        badge.className = 'shrink-0 px-1.5 py-0.5 rounded bg-slate-800 text-[10px] font-mono text-sky-300';
+        badge.textContent = `P${step.page}`;
+
+        row.appendChild(left);
+        row.appendChild(badge);
+        row.addEventListener('click', () => {
+          jumpToStep(i);
+        });
+        list.appendChild(row);
+      });
+    }
+
+    function renderDiagnosticsUI() {
+      const pEl = document.getElementById('diagPagesSummary');
+      const wEl = document.getElementById('diagWarnings');
+      if (pEl) {
+        const lines = [];
+        for (let p = 1; p <= appState.totalPages; p++) {
+          const cnt = appState.measures.filter(m => m.page === p).length;
+          lines.push(`<div class="flex justify-between"><span>${p}페이지</span><span class="font-mono text-sky-300">${cnt}마디</span></div>`);
+        }
+        pEl.innerHTML = lines.join('');
+      }
+      if (wEl) {
+        if (appState.warnings.length === 0) {
+          wEl.innerHTML = '<div class="text-emerald-300 font-semibold">✅ 기호 연결에 문제가 없습니다!</div>';
+        } else {
+          wEl.innerHTML = appState.warnings.map(w => `<div class="text-amber-300">⚠️ ${w}</div>`).join('');
+        }
+      }
+    }
+
+    function updateFooterInfo() {
+      document.getElementById('lblMeasuresCount').textContent = `총 ${appState.measures.length}마디`;
+      const st = document.getElementById('lblActiveStepStatus');
+      if (!st) return;
+      if (appState.timeline.length === 0) {
+        st.textContent = '마디 없음';
+      } else if (appState.isPlaying) {
+        const s = appState.timeline[appState.currentStepIdx];
+        st.textContent = s ? `연주 중: ${appState.currentStepIdx + 1}/${appState.timeline.length} (마디 #${s.measureNumber})` : '';
+      } else {
+        st.textContent = `대기 중 (${appState.timeline.length}단계)`;
+      }
+    }
+
+    // ---------- 메트로놈 (Web Audio API) & 실시간 재생 루프 ----------
+    function ensureAudioContext() {
+      if (!appState.audioCtx) {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (AC) appState.audioCtx = new AC();
+      }
+      if (appState.audioCtx && appState.audioCtx.state === 'suspended') {
+        appState.audioCtx.resume().catch(() => {});
+      }
+    }
+
+    function playClick(isAccent) {
+      if (!appState.metronomeEnabled) return;
+      ensureAudioContext();
+      const ctx = appState.audioCtx;
+      if (!ctx) return;
+      const now = ctx.currentTime;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(isAccent ? 1050 : 760, now);
+      gain.gain.setValueAtTime(isAccent ? 0.28 : 0.14, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.055);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.06);
+    }
+
+    function calcStepDurationMs(step) {
+      const bpm = Math.max(20, Number(step.bpm || appState.bpm) || 108);
+      const beats = step.beats || 4;
+      const fermataMul = step.isFermata ? 1.8 : 1.0;
+      return (60000 / bpm) * beats * fermataMul;
+    }
+
+    function updateUpcomingBanner(step) {
+      const banner = document.getElementById('upcomingBanner');
+      if (!banner || !appState.isPlaying || !step) {
+        if (banner) banner.classList.add('hidden');
+        return;
+      }
+      const nextStep = appState.timeline[appState.currentStepIdx + 1];
+      let msg = '';
+      if (step.jumpType && step.jumpType !== 'end') {
+        msg = `다음 점프: ${step.jumpNote}`;
+      } else if (nextStep && nextStep.page !== step.page) {
+        msg = `곧 ${nextStep.page}페이지로 자동 전환됩니다`;
+      }
+      if (msg) {
+        banner.textContent = msg;
+        banner.classList.remove('hidden');
+      } else {
+        banner.classList.add('hidden');
+      }
+    }
+
+    function scrollActiveMeasureIntoView(measureId) {
+      const el = document.querySelector(`.measure-box[data-id="${measureId}"]`);
+      if (el) {
+        el.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'nearest' });
+      }
+    }
+
+    function enterStep(stepIdx) {
+      const step = appState.timeline[stepIdx];
+      if (!step) {
+        stopPlayback();
+        showToast('연주가 끝났습니다!', 'success');
+        return;
+      }
+      appState.currentStepIdx = stepIdx;
+      appState.stepStartTime = performance.now();
+      appState.stepDurationMs = calcStepDurationMs(step);
+      appState.lastPlayedBeat = -1;
+
+      if (appState.currentPage !== step.page) {
+        appState.currentPage = step.page;
+        renderCurrentPage().then(() => scrollActiveMeasureIntoView(step.measureId));
+      } else {
+        renderMeasureOverlays();
+        scrollActiveMeasureIntoView(step.measureId);
+      }
+      updateFloatingSymbolBar();
+      updateUpcomingBanner(step);
+      renderTimelineUI();
+      updateFooterInfo();
+    }
+
+    function playbackTick(now) {
+      if (!appState.isPlaying) return;
+      const step = appState.timeline[appState.currentStepIdx];
+      if (!step) { stopPlayback(); return; }
+
+      const elapsed = now - appState.stepStartTime;
+      const progress = clamp(elapsed / Math.max(1, appState.stepDurationMs), 0, 1);
+
+      const fill = document.getElementById('activeProgressFill');
+      if (fill) fill.style.width = `${progress * 100}%`;
+
+      const beatIdx = Math.min(step.beats - 1, Math.floor(progress * step.beats));
+      if (beatIdx !== appState.lastPlayedBeat) {
+        appState.lastPlayedBeat = beatIdx;
+        playClick(beatIdx === 0);
+        const bd = document.getElementById('lblBeatDisplay');
+        if (bd) bd.textContent = `${step.timeSig} · ${beatIdx + 1}/${step.beats}박`;
+      }
+
+      if (elapsed >= appState.stepDurationMs) {
+        if (appState.currentStepIdx + 1 < appState.timeline.length) {
+          enterStep(appState.currentStepIdx + 1);
+        } else {
+          stopPlayback();
+          showToast('악보 연주 순서가 모두 완료되었습니다!', 'success');
+          return;
+        }
+      }
+      appState.rafId = requestAnimationFrame(playbackTick);
+    }
+
+    function startPlayback() {
+      if (appState.timeline.length === 0) {
+        showToast('연주할 마디가 없습니다.', 'warn');
+        return;
+      }
+      ensureAudioContext();
+      appState.isPlaying = true;
+      document.getElementById('lblPlayBtn').textContent = '일시정지';
+      document.getElementById('btnPlayPause').classList.replace('bg-emerald-600', 'bg-amber-600');
+      document.getElementById('btnPlayPause').classList.replace('hover:bg-emerald-500', 'hover:bg-amber-500');
+      enterStep(appState.currentStepIdx);
+      appState.rafId = requestAnimationFrame(playbackTick);
+    }
+
+    function pausePlayback() {
+      appState.isPlaying = false;
+      if (appState.rafId) cancelAnimationFrame(appState.rafId);
+      appState.rafId = null;
+      document.getElementById('lblPlayBtn').textContent = '계속 연주';
+      document.getElementById('btnPlayPause').classList.replace('bg-amber-600', 'bg-emerald-600');
+      document.getElementById('btnPlayPause').classList.replace('hover:bg-amber-500', 'hover:bg-emerald-500');
+      document.getElementById('upcomingBanner').classList.add('hidden');
+      renderMeasureOverlays();
+      updateFloatingSymbolBar();
+      updateFooterInfo();
+    }
+
+    function stopPlayback() {
+      appState.isPlaying = false;
+      if (appState.rafId) cancelAnimationFrame(appState.rafId);
+      appState.rafId = null;
+      appState.currentStepIdx = 0;
+      document.getElementById('lblPlayBtn').textContent = '연주 시작';
+      document.getElementById('btnPlayPause').classList.replace('bg-amber-600', 'bg-emerald-600');
+      document.getElementById('btnPlayPause').classList.replace('hover:bg-amber-500', 'hover:bg-emerald-500');
+      document.getElementById('upcomingBanner').classList.add('hidden');
+      document.getElementById('lblBeatDisplay').textContent = '-';
+      renderMeasureOverlays();
+      updateFloatingSymbolBar();
+      renderTimelineUI();
+      updateFooterInfo();
+    }
+
+    function jumpToStep(stepIdx) {
+      if (stepIdx < 0 || stepIdx >= appState.timeline.length) return;
+      appState.currentStepIdx = stepIdx;
+      const step = appState.timeline[stepIdx];
+      appState.currentPage = step.page;
+      appState.selectedMeasureId = step.measureId;
+      if (appState.isPlaying) {
+        enterStep(stepIdx);
+      } else {
+        renderCurrentPage();
+        updateInspectorUI();
+        updateQuickBarUI();
+        renderTimelineUI();
+      }
+    }
+
+    // ---------- Gemini Vision AI 기호 분석 ----------
+    async function runGeminiSymbolAnalysis() {
+      if (appState.measures.length === 0) {
+        showToast('먼저 마디를 지정하거나 자동탐지해 주세요.', 'warn');
+        return;
+      }
+      const key = (localStorage.getItem(GEMINI_KEY_STORAGE) || '').trim();
+      if (!key) {
+        showToast('우측 "3. 인식 진단" 탭에서 Gemini API Key를 먼저 저장해 주세요.', 'warn');
+        switchPanelTab('diagnostics');
+        document.getElementById('sidePanel').classList.remove('hidden');
+        return;
+      }
+      if (appState.mode !== 'pdf' || !appState.pdfDoc) {
+        showToast('PDF 악보 업로드 상태에서 AI 기호 분석을 실행할 수 있습니다.', 'info');
+        return;
+      }
+
+      showToast('AI가 각 페이지 마디 번호(#1, #2...) 위의 기호를 분석하고 있습니다...', 'info');
+      try {
+        const parts = [{
+          text: `당신은 악보 기호 분석 전문가입니다. 첨부된 악보 이미지의 각 마디 위에 빨간 번호 배지(#1, #2...)가 찍혀 있습니다.
+모든 반복/이동/박자/템포 기호를 하나도 빠짐없이 읽어 JSON으로만 응답하세요.
+출력 형식:
+{
+  "bpm": 숫자 또는 null,
+  "items": [
+    {
+      "measureNumber": 19,
+      "label": "A'",
+      "repeatStart": false,
+      "repeatEnd": false,
+      "repeatCount": 2,
+      "volta": [],
+      "segno": true,
+      "coda": false,
+      "toCoda": false,
+      "dsType": "",
+      "dcType": "",
+      "fine": false,
+      "fermata": false,
+      "timeSig": "",
+      "bpmOverride": ""
+    }
+  ]
+}
+기호가 있는 마디만 items에 포함하세요. Da Coda/To Coda는 반드시 toCoda: true로 표시하고, D.S. al Coda는 dsType: "D.S. al Coda"로 표시하세요. 설명 텍스트나 마크다운 백틱 없이 순수 JSON만 출력하세요.`
+        }];
+
+        for (let p = 1; p <= appState.totalPages; p++) {
+          const base = await getOrRenderPdfPageCanvas(p);
+          const tmp = document.createElement('canvas');
+          tmp.width = base.width;
+          tmp.height = base.height;
+          const tctx = tmp.getContext('2d');
+          tctx.drawImage(base, 0, 0);
+
+          appState.measures.forEach((m, idx) => {
+            if (m.page !== p) return;
+            const bx = m.x * tmp.width;
+            const by = m.y * tmp.height;
+            tctx.fillStyle = 'rgba(225, 29, 72, 0.9)';
+            tctx.fillRect(bx, Math.max(0, by - 26), 54, 24);
+            tctx.fillStyle = '#ffffff';
+            tctx.font = 'bold 18px sans-serif';
+            tctx.fillText(`#${idx + 1}`, bx + 5, Math.max(18, by - 8));
+          });
+
+          const b64 = tmp.toDataURL('image/jpeg', 0.84).split(',')[1];
+          parts.push({ inline_data: { mime_type: 'image/jpeg', data: b64 } });
+        }
+
+        const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(key)}`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ contents: [{ parts }] }),
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text || '';
+        const cleaned = rawText.replace(/```json|```/gi, '').trim();
+        const parsed = JSON.parse(cleaned);
+
+        if (parsed.bpm && Number(parsed.bpm) >= 20) {
+          appState.bpm = Number(parsed.bpm);
+          document.getElementById('inpBpm').value = String(appState.bpm);
+        }
+
+        let applied = 0;
+        if (Array.isArray(parsed.items)) {
+          parsed.items.forEach(it => {
+            const idx = Number(it.measureNumber) - 1;
+            const m = appState.measures[idx];
+            if (!m) return;
+            if (it.label) m.label = String(it.label);
+            if (it.repeatStart) m.repeatStart = true;
+            if (it.repeatEnd) m.repeatEnd = true;
+            if (it.repeatCount) m.repeatCount = Number(it.repeatCount) || 2;
+            if (Array.isArray(it.volta) && it.volta.length > 0) m.volta = it.volta.map(Number).filter(Boolean);
+            if (it.segno) m.segno = true;
+            if (it.coda) m.coda = true;
+            if (it.toCoda) m.toCoda = true;
+            if (it.dsType) m.dsType = String(it.dsType);
+            if (it.dcType) m.dcType = String(it.dcType);
+            if (it.fine) m.fine = true;
+            if (it.fermata) m.fermata = true;
+            if (it.timeSig) m.timeSig = String(it.timeSig);
+            if (it.bpmOverride) m.bpmOverride = String(it.bpmOverride);
+            applied++;
+          });
+        }
+        recalculateAndRender();
+        showToast(`✨ AI가 ${applied}개 마디에 기호를 반영했습니다! 확인 후 필요 시 수정하세요.`, 'success');
+      } catch (err) {
+        console.error(err);
+        showToast('AI 기호 분석 중 오류가 발생했습니다. API 키와 네트워크를 확인해 주세요.', 'error');
+      }
+    }
+
+    // ---------- 저장 / 라이브러리 / 동기화 / JSON 백업 ----------
+    function loadLocalScoresFromStorage() {
+      try {
+        const raw = localStorage.getItem(LOCAL_SCORES_KEY);
+        appState.localScores = raw ? JSON.parse(raw) : [];
+      } catch (_) {
+        appState.localScores = [];
+      }
+    }
+
+    function persistLocalScores() {
+      try {
+        localStorage.setItem(LOCAL_SCORES_KEY, JSON.stringify(appState.localScores));
+      } catch (_) {}
+    }
+
+    function buildCurrentPayload(customTitle) {
+      return {
+        syncCode: appState.syncCode,
+        title: (customTitle || appState.currentFileName || '내 악보').trim(),
+        fileName: appState.currentFileName || '내 악보',
+        totalPages: appState.totalPages,
+        pageAspects: appState.pageAspects,
+        bpm: Number(appState.bpm) || 108,
+        defaultTimeSig: appState.defaultTimeSig || '4/4',
+        ignoreRepeatsAfterDsDc: !!appState.ignoreRepeatsAfterDsDc,
+        refHeight: appState.refHeight,
+        measures: appState.measures,
+        updatedAt: Date.now(),
+      };
+    }
+
+    function applySavedScoreData(data, keepCurrentPdf = false) {
+      stopPlayback();
+      appState.currentDocId = data.docId || null;
+      appState.currentFileName = data.fileName || data.title || '내 악보';
+      appState.totalPages = Number(data.totalPages) || 1;
+      appState.pageAspects = data.pageAspects || {};
+      appState.bpm = Number(data.bpm) || 108;
+      appState.defaultTimeSig = data.defaultTimeSig || '4/4';
+      appState.ignoreRepeatsAfterDsDc = data.ignoreRepeatsAfterDsDc !== false;
+      appState.refHeight = data.refHeight || null;
+      appState.measures = Array.isArray(data.measures) ? data.measures.map(m => ({ ...m })) : [];
+      appState.selectedMeasureId = null;
+      appState.lastBatchIds = [];
+      appState.currentPage = 1;
+
+      document.getElementById('inpBpm').value = String(appState.bpm);
+      document.getElementById('chkIgnoreRepeatsAfterDs').checked = appState.ignoreRepeatsAfterDsDc;
+      document.getElementById('lblScoreName').textContent = data.title || appState.currentFileName;
+      updateRefHeightLabel();
+
+      if (!keepCurrentPdf) {
+        // 원본 PDF가 없다면 모바일/원격용 시트 뷰어 모드로 열기
+        appState.mode = 'sheet';
+        appState.pdfDoc = null;
+        appState.pageCanvasCache.clear();
+      }
+      renderCurrentPage();
+      recalculateAndRender();
+    }
+
+    function mergeAndRenderSavedScores() {
+      const map = new Map();
+      // 로컬 백업 먼저
+      appState.localScores.forEach(s => {
+        const key = `${s.docId || s.fileName + '_' + s.totalPages}`;
+        map.set(key, { ...s, source: 'local' });
+      });
+      // 구글 시트 동기화 데이터로 덮어쓰기(최신 우선)
+      appState.sharedScores.forEach(s => {
+        const key = `${s.docId || s.fileName + '_' + s.totalPages}`;
+        map.set(key, { ...s, source: 'cloud' });
+      });
+      appState.savedScores = Array.from(map.values()).sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+      renderSavedScoresList();
+    }
+
+    function renderSavedScoresList() {
+      const list = document.getElementById('savedScoresList');
+      if (!list) return;
+      if (appState.savedScores.length === 0) {
+        list.innerHTML = '<div class="text-xs text-slate-500 text-center py-4 bg-slate-950 rounded-xl border border-slate-800">저장된 악보가 없습니다.</div>';
+        return;
+      }
+      list.innerHTML = '';
+      appState.savedScores.forEach(s => {
+        const row = document.createElement('div');
+        row.className = 'p-3 rounded-xl bg-slate-950 border border-slate-800 flex items-center justify-between gap-2';
+        const dStr = s.updatedAt ? new Date(s.updatedAt).toLocaleString('ko-KR', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '';
+        const badge = s.source === 'cloud'
+          ? '<span class="px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 text-[10px] font-bold">시트</span>'
+          : '<span class="px-1.5 py-0.5 rounded bg-slate-800 text-slate-400 text-[10px] font-bold">로컬</span>';
+
+        const info = document.createElement('div');
+        info.className = 'min-w-0';
+        info.innerHTML = `<div class="flex items-center gap-1.5">${badge}<span class="text-xs font-bold text-white truncate">${s.title || s.fileName}</span></div>
+          <div class="text-[10px] text-slate-400 mt-0.5">${s.totalPages || 1}페이지 · ${(s.measures || []).length}마디 · ♩${s.bpm || 108} · ${dStr}</div>`;
+
+        const actions = document.createElement('div');
+        actions.className = 'flex items-center gap-1.5 shrink-0';
+        const btnOpen = document.createElement('button');
+        btnOpen.type = 'button';
+        btnOpen.className = 'px-2.5 py-1 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-[11px] font-bold';
+        btnOpen.textContent = '열기';
+        btnOpen.addEventListener('click', () => {
+          const samePdfLoaded = appState.mode === 'pdf' && appState.pdfDoc && appState.currentFileName === s.fileName;
+          applySavedScoreData(s, samePdfLoaded);
+          closeLibraryModal();
+          showToast(`"${s.title || s.fileName}" 악보를 불러왔습니다!`, 'success');
+        });
+
+        const btnDel = document.createElement('button');
+        btnDel.type = 'button';
+        btnDel.className = 'px-2 py-1 rounded-lg bg-slate-800 hover:bg-rose-700 text-slate-300 text-[11px] font-bold';
+        btnDel.textContent = '삭제';
+        btnDel.addEventListener('click', async () => {
+          if (s.source === 'cloud' && window.scoreCloudBridge && window.scoreCloudBridge.isReady() && s.docId) {
+            await window.scoreCloudBridge.deleteScore(s.docId);
+          }
+          appState.localScores = appState.localScores.filter(x => !(x.fileName === s.fileName && x.totalPages === s.totalPages && (x.docId || '') === (s.docId || '')));
+          persistLocalScores();
+          mergeAndRenderSavedScores();
+        });
+
+        actions.appendChild(btnOpen);
+        actions.appendChild(btnDel);
+        row.appendChild(info);
+        row.appendChild(actions);
+        list.appendChild(row);
+      });
+    }
+
+    async function saveCurrentScore(customTitle) {
+      const payload = buildCurrentPayload(customTitle);
+
+      // 1) 항상 브라우저 localStorage에도 즉시 백업
+      const localIdx = appState.localScores.findIndex(x => x.fileName === payload.fileName && x.totalPages === payload.totalPages);
+      const localEntry = { ...payload, docId: appState.currentDocId || ('local_' + Date.now()) };
+      if (localIdx >= 0) appState.localScores[localIdx] = localEntry;
+      else appState.localScores.unshift(localEntry);
+      persistLocalScores();
+
+      // 2) 구글 스프레드시트 DB가 연결되어 있으면 클라우드에도 저장
+      if (window.scoreCloudBridge && window.scoreCloudBridge.isReady()) {
+        const savedId = await window.scoreCloudBridge.saveScore(payload, appState.currentDocId);
+        if (savedId) {
+          appState.currentDocId = savedId;
+          showToast(`📊 구글 시트 + 브라우저에 "${payload.title}" 저장 완료!`, 'success');
+        }
+      } else {
+        showToast(`브라우저에 "${payload.title}" 저장 완료! (모바일 동기화는 "내 악보"에서 구글 시트를 연결하세요)`, 'success');
+      }
+      mergeAndRenderSavedScores();
+    }
+
+    function setSyncCode(raw, showNotification = true) {
+      const normalized = normalizeSyncCode(raw);
+      if (!normalized) {
+        showToast('영문·숫자로 된 동기화 코드를 입력해 주세요.', 'warn');
+        return;
+      }
+      appState.syncCode = normalized;
+      const inp = document.getElementById('inpSyncCode');
+      if (inp) inp.value = normalized;
+
+      try {
+        const url = new URL(window.location.href);
+        url.searchParams.set('sync', normalized);
+        window.history.replaceState({}, '', url.toString());
+      } catch (_) {}
+      try { localStorage.setItem('scoreflow_sync_code', normalized); } catch (_) {}
+
+      mergeAndRenderSavedScores();
+      if (window.scoreCloudBridge && window.scoreCloudBridge.isReady()) {
+        window.scoreCloudBridge.fetchScores();
+      }
+      if (showNotification) {
+        showToast(`📱 동기화 코드 [${normalized}]에 연결되었습니다!`, 'success');
+      }
+    }
+
+    function copyMobileSyncLink() {
+      if (!appState.syncCode) setSyncCode(generateDefaultSyncCode(), false);
+      let shareUrl = '';
+      try {
+        const url = new URL(window.location.href);
+        url.searchParams.set('sync', appState.syncCode);
+        if (appState.sheetWebAppUrl) url.searchParams.set('db', appState.sheetWebAppUrl);
+        shareUrl = url.toString();
+      } catch (_) {
+        const dbPart = appState.sheetWebAppUrl ? `&db=${encodeURIComponent(appState.sheetWebAppUrl)}` : '';
+        shareUrl = `${window.location.origin}${window.location.pathname}?sync=${encodeURIComponent(appState.syncCode)}${dbPart}`;
+      }
+
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(shareUrl)
+          .then(() => showToast(`🔗 모바일 연결 링크가 복사되었습니다! (코드: ${appState.syncCode})`, 'success'))
+          .catch(() => fallbackCopy(shareUrl));
+      } else {
+        fallbackCopy(shareUrl);
+      }
+    }
+
+    function fallbackCopy(text) {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.left = '-9999px';
+      document.body.appendChild(ta);
+      ta.select();
+      try {
+        document.execCommand('copy');
+        showToast(`🔗 모바일 연결 링크가 복사되었습니다! (코드: ${appState.syncCode})`, 'success');
+      } catch (_) {
+        showToast(`모바일에서 동기화 코드 [${appState.syncCode}]를 직접 입력해 주세요.`, 'info');
+      }
+      ta.remove();
+    }
+
+    function exportCurrentScoreJson() {
+      const payload = buildCurrentPayload(appState.currentFileName);
+      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${(payload.fileName || 'score').replace(/\.pdf$/i, '')}_scoreflow.json`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      showToast('설정 파일(.json)을 다운로드했습니다.', 'success');
+    }
+
+    function openLibraryModal() {
+      document.getElementById('inpSaveTitle').value = appState.currentFileName || '내 악보';
+      document.getElementById('inpSyncCode').value = appState.syncCode || '';
+      document.getElementById('inpSheetUrl').value = appState.sheetWebAppUrl || '';
+      document.getElementById('savedScoresModal').classList.remove('hidden');
+      mergeAndRenderSavedScores();
+      if (window.scoreCloudBridge && window.scoreCloudBridge.isReady()) {
+        window.scoreCloudBridge.fetchScores(false);
+      }
+    }
+
+    function closeLibraryModal() {
+      document.getElementById('savedScoresModal').classList.add('hidden');
+    }
+
+    // ---------- 도구 / 탭 전환 ----------
+    function setTool(tool) {
+      appState.tool = tool;
+      document.querySelectorAll('.tool-btn').forEach(b => {
+        const active = b.dataset.tool === tool;
+        b.classList.toggle('bg-sky-600', active);
+        b.classList.toggle('text-white', active);
+        b.classList.toggle('text-slate-300', !active);
+      });
+      const rso = document.getElementById('rowSplitOptions');
+      if (rso) {
+        rso.classList.toggle('hidden', tool !== 'rowSplit');
+        rso.classList.toggle('flex', tool === 'rowSplit');
+      }
+      renderMeasureOverlays();
+      updateQuickBarUI();
+      updateFloatingSymbolBar();
+    }
+
+    function switchPanelTab(tabName) {
+      document.querySelectorAll('.panel-tab').forEach(b => {
+        const active = b.dataset.tab === tabName;
+        b.classList.toggle('text-emerald-300', active);
+        b.classList.toggle('border-emerald-400', active);
+        b.classList.toggle('text-slate-400', !active);
+        b.classList.toggle('border-transparent', !active);
+      });
+      document.getElementById('tabInspector').classList.toggle('hidden', tabName !== 'inspector');
+      document.getElementById('tabTimeline').classList.toggle('hidden', tabName !== 'timeline');
+      document.getElementById('tabDiagnostics').classList.toggle('hidden', tabName !== 'diagnostics');
+    }
+
+    // ---------- 초기화 ----------
+    function initApp() {
+      loadLocalScoresFromStorage();
+
+      // 상단 컨트롤
+      document.getElementById('inpBpm').addEventListener('change', (e) => {
+        const v = clamp(Number(e.target.value) || 108, 20, 320);
+        appState.bpm = v;
+        e.target.value = String(v);
+        recalculateAndRender();
+      });
+      document.getElementById('btnPlayPause').addEventListener('click', () => {
+        if (appState.isPlaying) pausePlayback();
+        else startPlayback();
+      });
+      document.getElementById('btnStop').addEventListener('click', stopPlayback);
+      document.getElementById('btnToggleMetro').addEventListener('click', (e) => {
+        appState.metronomeEnabled = !appState.metronomeEnabled;
+        e.currentTarget.textContent = appState.metronomeEnabled ? '🔊' : '🔇';
+        e.currentTarget.classList.toggle('opacity-50', !appState.metronomeEnabled);
+      });
+
+      // PDF 열기 & 드래그 앤 드롭
+      document.getElementById('btnUploadPdf').addEventListener('click', () => document.getElementById('inpPdfFile').click());
+      document.getElementById('inpPdfFile').addEventListener('change', (e) => {
+        const file = e.target.files?.[0];
+        if (file) handlePdfFile(file);
+        e.target.value = '';
+      });
+      const vp = document.getElementById('canvasViewport');
+      vp.addEventListener('dragover', (e) => { e.preventDefault(); vp.classList.add('is-file-dragover'); });
+      vp.addEventListener('dragleave', () => vp.classList.remove('is-file-dragover'));
+      vp.addEventListener('drop', (e) => {
+        e.preventDefault();
+        vp.classList.remove('is-file-dragover');
+        const file = e.dataTransfer?.files?.[0];
+        if (file) handlePdfFile(file);
+      });
+
+      // 저장 & 라이브러리
+      document.getElementById('btnSaveScore').addEventListener('click', () => saveCurrentScore(appState.currentFileName));
+      document.getElementById('btnOpenLibrary').addEventListener('click', openLibraryModal);
+      document.getElementById('btnCloseLibrary').addEventListener('click', closeLibraryModal);
+      document.getElementById('savedScoresModal').addEventListener('click', (e) => {
+        if (e.target.id === 'savedScoresModal') closeLibraryModal();
+      });
+      document.getElementById('btnModalSave').addEventListener('click', () => {
+        const title = document.getElementById('inpSaveTitle').value.trim() || appState.currentFileName;
+        saveCurrentScore(title);
+      });
+      document.getElementById('btnConnectSheet').addEventListener('click', () => {
+        const rawUrl = document.getElementById('inpSheetUrl').value.trim();
+        if (window.scoreCloudBridge) window.scoreCloudBridge.setSheetUrl(rawUrl, true);
+      });
+      document.getElementById('btnRefreshCloud').addEventListener('click', () => {
+        if (window.scoreCloudBridge && window.scoreCloudBridge.isReady()) {
+          window.scoreCloudBridge.fetchScores(true);
+        } else {
+          showToast('먼저 구글 스프레드시트 웹 앱 주소를 연결해 주세요.', 'warn');
+        }
+      });
+      document.getElementById('btnApplySyncCode').addEventListener('click', () => {
+        setSyncCode(document.getElementById('inpSyncCode').value, true);
+      });
+      document.getElementById('btnCopySyncLink').addEventListener('click', copyMobileSyncLink);
+      document.getElementById('btnExportJson').addEventListener('click', exportCurrentScoreJson);
+      document.getElementById('btnImportJson').addEventListener('click', () => document.getElementById('inpImportJson').click());
+      document.getElementById('inpImportJson').addEventListener('change', async (e) => {
+        const file = e.target.files?.[0];
+        if (!file) return;
+        try {
+          const parsed = JSON.parse(await file.text());
+          const samePdf = appState.mode === 'pdf' && appState.pdfDoc && appState.currentFileName === parsed.fileName;
+          applySavedScoreData(parsed, samePdf);
+          closeLibraryModal();
+          showToast('JSON 설정 파일을 불러왔습니다!', 'success');
+        } catch (_) {
+          showToast('올바른 JSON 설정 파일이 아닙니다.', 'error');
+        }
+        e.target.value = '';
+      });
+
+      // 모바일 패널 토글
+      document.getElementById('btnTogglePanel').addEventListener('click', () => {
+        document.getElementById('sidePanel').classList.toggle('hidden');
+      });
+      document.getElementById('btnClosePanelMobile').addEventListener('click', () => {
+        document.getElementById('sidePanel').classList.add('hidden');
+      });
+
+      // 탭 전환
+      document.querySelectorAll('.panel-tab').forEach(b => {
+        b.addEventListener('click', () => switchPanelTab(b.dataset.tab));
+      });
+
+      // 수동 편집 도구
+      document.querySelectorAll('.tool-btn').forEach(b => {
+        b.addEventListener('click', () => setTool(b.dataset.tool));
+      });
+      document.getElementById('selRowSplitCount').addEventListener('change', (e) => {
+        appState.rowSplitCount = Number(e.target.value) || 4;
+      });
+      document.getElementById('chkUnifyHeight').addEventListener('change', (e) => {
+        appState.unifyHeight = e.target.checked;
+      });
+      document.getElementById('btnResetRefHeight').addEventListener('click', () => {
+        appState.refHeight = null;
+        updateRefHeightLabel();
+        showToast('기준 높이를 초기화했습니다. 다음으로 그리는 마디 높이가 새 기준이 됩니다.', 'info');
+      });
+      document.getElementById('btnAutoDetect').addEventListener('click', runAutoDetectAllPages);
+      document.getElementById('btnDeleteSelected').addEventListener('click', deleteSelectedMeasure);
+      document.getElementById('btnClearPage').addEventListener('click', () => {
+        const now = Date.now();
+        if (now > appState.clearConfirmUntil) {
+          appState.clearConfirmUntil = now + 3500;
+          showToast(`정말 ${appState.currentPage}페이지 마디를 모두 지우려면 한 번 더 클릭하세요.`, 'warn');
+          return;
+        }
+        appState.clearConfirmUntil = 0;
+        appState.measures = appState.measures.filter(m => m.page !== appState.currentPage);
+        appState.selectedMeasureId = null;
+        appState.lastBatchIds = [];
+        recalculateAndRender();
+        showToast(`${appState.currentPage}페이지 마디를 모두 비웠습니다.`, 'info');
+      });
+
+      // 빠른 기호 바
+      document.querySelectorAll('.qsym-btn').forEach(b => {
+        b.addEventListener('click', () => applyQuickSymbolFromBar(b.dataset.qsym));
+      });
+
+      // AI 기호 분석
+      document.getElementById('inpGeminiKey').value = localStorage.getItem(GEMINI_KEY_STORAGE) || '';
+      document.getElementById('btnSaveGeminiKey').addEventListener('click', () => {
+        const k = document.getElementById('inpGeminiKey').value.trim();
+        localStorage.setItem(GEMINI_KEY_STORAGE, k);
+        showToast(k ? 'Gemini API Key를 브라우저에 저장했습니다.' : 'API Key를 삭제했습니다.', 'success');
+      });
+      document.getElementById('btnAiAnalyze').addEventListener('click', runGeminiSymbolAnalysis);
+      document.getElementById('btnRunAiFromDiag').addEventListener('click', runGeminiSymbolAnalysis);
+
+      // 페이지 이동 & 줌
+      document.getElementById('btnPrevPage').addEventListener('click', () => {
+        if (appState.currentPage > 1) {
+          appState.currentPage--;
+          renderCurrentPage();
+        }
+      });
+      document.getElementById('btnNextPage').addEventListener('click', () => {
+        if (appState.currentPage < appState.totalPages) {
+          appState.currentPage++;
+          renderCurrentPage();
+        }
+      });
+      document.getElementById('btnZoomIn').addEventListener('click', () => {
+        appState.zoom = clamp(appState.zoom + 0.15, 0.6, 2.0);
+        renderCurrentPage();
+      });
+      document.getElementById('btnZoomOut').addEventListener('click', () => {
+        appState.zoom = clamp(appState.zoom - 0.15, 0.6, 2.0);
+        renderCurrentPage();
+      });
+
+      // 윈도우 리사이즈 시 플로팅 바 재정렬
+      window.addEventListener('resize', () => updateFloatingSymbolBar());
+
+      // 단축키
+      window.addEventListener('keydown', (e) => {
+        const tag = (e.target && e.target.tagName) ? e.target.tagName.toLowerCase() : '';
+        if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
+        if (e.code === 'Space') {
+          e.preventDefault();
+          if (appState.isPlaying) pausePlayback();
+          else startPlayback();
+        } else if (e.key === 'ArrowLeft') {
+          if (appState.currentPage > 1) { appState.currentPage--; renderCurrentPage(); }
+        } else if (e.key === 'ArrowRight') {
+          if (appState.currentPage < appState.totalPages) { appState.currentPage++; renderCurrentPage(); }
+        } else if (e.key === 'Delete' || e.key === 'Backspace') {
+          if (appState.selectedMeasureId) deleteSelectedMeasure();
+        } else if (e.key === 'Escape') {
+          closeLibraryModal();
+          setTool('select');
+        }
+      });
+
+      bindInspectorEvents();
+      setupCanvasInteractions();
+
+      // URL 파라미터(?sync=코드&db=시트주소) 또는 localStorage 복원
+      const urlParams = new URLSearchParams(window.location.search);
+      const urlSync = normalizeSyncCode(urlParams.get('sync'));
+      let savedSync = '';
+      try { savedSync = normalizeSyncCode(localStorage.getItem('scoreflow_sync_code')); } catch (_) {}
+
+      appState.syncCode = urlSync || savedSync || generateDefaultSyncCode();
+      document.getElementById('inpSyncCode').value = appState.syncCode;
+
+      if (window.scoreCloudBridge) {
+        window.scoreCloudBridge.initFromParams(urlParams.get('db'));
+      }
+
+      loadDemoScore();
+      mergeAndRenderSavedScores();
+
+      if (urlSync) {
+        showToast(`📱 동기화 코드 [${urlSync}]로 연결되었습니다. 상단 "📚 내 악보"에서 악보를 열어보세요!`, 'info');
+      }
+    }
+
+    window.addEventListener('DOMContentLoaded', initApp);
+  </script>
+
+  <!-- 구글 스프레드시트(Apps Script) 클라우드 저장소 연동 모듈 -->
+  <script>
+    (function () {
+      // [선택] GitHub Pages에 올릴 때 여기에 내 구글 Apps Script 웹 앱 주소를 미리 넣어두면
+      // 어느 기기에서 열어도 입력 없이 바로 내 구글 시트에 연결됩니다.
+      const DEFAULT_SHEET_WEBAPP_URL = '';
+
+      const statusEl = document.getElementById('lblCloudStatus');
+      const userIdEl = document.getElementById('lblUserId');
+
+      function setStatus(text, ok) {
+        if (!statusEl) return;
+        statusEl.textContent = text;
+        statusEl.className = ok
+          ? 'text-[10px] font-semibold px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
+          : 'text-[10px] font-semibold px-2 py-0.5 rounded-full bg-slate-800 text-slate-400';
+      }
+
+      function isValidAppsScriptUrl(url) {
+        return typeof url === 'string' && /^https:\/\/script\.google\.com\/macros\/s\/.+\/exec/i.test(url.trim());
+      }
+
+      async function parseJsonSafe(res) {
+        const text = await res.text();
+        try {
+          return JSON.parse(text);
+        } catch (_) {
+          throw new Error('응답이 JSON 형식이 아닙니다. Apps Script 배포 권한을 "모든 사용자"로 설정했는지 확인해 주세요.');
+        }
+      }
+
+      async function fetchScores(showFeedback = false) {
+        const url = appState.sheetWebAppUrl;
+        if (!isValidAppsScriptUrl(url)) {
+          setStatus('시트 URL 미연결', false);
+          return;
+        }
+
+        setStatus('시트 불러오는 중...', false);
+        try {
+          const queryUrl = `${url}?action=list&syncCode=${encodeURIComponent(appState.syncCode || '')}&t=${Date.now()}`;
+          const res = await fetch(queryUrl, { method: 'GET', redirect: 'follow' });
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          const json = await parseJsonSafe(res);
+          if (!json || !json.ok) throw new Error(json?.error || '응답 형식 오류');
+
+          appState.sharedScores = Array.isArray(json.scores) ? json.scores : [];
+          mergeAndRenderSavedScores();
+          setStatus('구글 시트 동기화 ON', true);
+          if (userIdEl) userIdEl.textContent = 'DB: Google Sheets 연결됨';
+          if (showFeedback) {
+            showToast(`📊 구글 시트에서 악보 ${appState.sharedScores.length}개를 불러왔습니다.`, 'success');
+          }
+        } catch (err) {
+          console.error('구글 시트 조회 오류:', err);
+          setStatus('시트 연결 오류', false);
+          if (showFeedback) {
+            showToast('구글 시트 연결에 실패했습니다. 웹 앱 주소와 액세스 권한(모든 사용자)을 확인해 주세요.', 'error');
+          }
+        }
+      }
+
+      async function saveScore(payload, existingDocId) {
+        const url = appState.sheetWebAppUrl;
+        if (!isValidAppsScriptUrl(url)) return null;
+
+        setStatus('시트에 저장 중...', false);
+        try {
+          // CORS 프리플라이트(OPTIONS)를 피하기 위해 text/plain으로 JSON 전송
+          const res = await fetch(url, {
+            method: 'POST',
+            redirect: 'follow',
+            headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+            body: JSON.stringify({
+              action: 'save',
+              docId: existingDocId || '',
+              payload: {
+                ...payload,
+                syncCode: normalizeSyncCode(payload.syncCode),
+              },
+            }),
+          });
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          const json = await parseJsonSafe(res);
+          if (!json || !json.ok) throw new Error(json?.error || '저장 실패');
+
+          await fetchScores(false);
+          return json.docId || existingDocId || 'saved';
+        } catch (err) {
+          console.error('구글 시트 저장 오류:', err);
+          setStatus('저장 오류', false);
+          showToast('구글 시트 저장 중 오류가 발생했습니다.', 'error');
+          return null;
+        }
+      }
+
+      async function deleteScore(docId) {
+        const url = appState.sheetWebAppUrl;
+        if (!isValidAppsScriptUrl(url) || !docId) return;
+
+        setStatus('삭제 중...', false);
+        try {
+          const res = await fetch(url, {
+            method: 'POST',
+            redirect: 'follow',
+            headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+            body: JSON.stringify({ action: 'delete', docId }),
+          });
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          const json = await parseJsonSafe(res);
+          if (!json || !json.ok) throw new Error(json?.error || '삭제 실패');
+
+          if (appState.currentDocId === docId) appState.currentDocId = null;
+          await fetchScores(false);
+          showToast('구글 시트에서 악보 기록을 삭제했습니다.', 'info');
+        } catch (err) {
+          console.error('구글 시트 삭제 오류:', err);
+          setStatus('삭제 오류', false);
+          showToast('삭제 중 오류가 발생했습니다.', 'error');
+        }
+      }
+
+      function setSheetUrl(rawUrl, notify = true) {
+        const cleaned = String(rawUrl || '').trim();
+        if (!cleaned) {
+          appState.sheetWebAppUrl = '';
+          try { localStorage.removeItem('scoreflow_sheet_url'); } catch (_) {}
+          setStatus('시트 URL 미연결', false);
+          if (userIdEl) userIdEl.textContent = '구글 시트 미연결 (브라우저 저장 + JSON 백업 가능)';
+          if (notify) showToast('구글 시트 연결을 해제했습니다.', 'info');
+          return;
+        }
+        if (!isValidAppsScriptUrl(cleaned)) {
+          if (notify) showToast('올바른 Google Apps Script 웹 앱 주소(.../exec)를 입력해 주세요.', 'warn');
+          return;
+        }
+        appState.sheetWebAppUrl = cleaned;
+        const inp = document.getElementById('inpSheetUrl');
+        if (inp) inp.value = cleaned;
+        try { localStorage.setItem('scoreflow_sheet_url', cleaned); } catch (_) {}
+        fetchScores(notify);
+      }
+
+      function initFromParams(urlDbParam) {
+        let savedUrl = '';
+        try { savedUrl = localStorage.getItem('scoreflow_sheet_url') || ''; } catch (_) {}
+        const chosen = (urlDbParam && isValidAppsScriptUrl(urlDbParam))
+          ? urlDbParam.trim()
+          : (savedUrl || DEFAULT_SHEET_WEBAPP_URL);
+
+        if (chosen && isValidAppsScriptUrl(chosen)) {
+          setSheetUrl(chosen, false);
+        } else {
+          setStatus('시트 URL 미연결', false);
+          if (userIdEl) userIdEl.textContent = '구글 시트 미연결 (내 악보에서 연결)';
+        }
+      }
+
+      window.scoreCloudBridge = {
+        isReady: () => isValidAppsScriptUrl(appState.sheetWebAppUrl),
+        initFromParams,
+        setSheetUrl,
+        fetchScores,
+        saveScore,
+        deleteScore,
+      };
+    })();
+  </script>
+</body>
+</html>
