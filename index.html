@@ -41,8 +41,8 @@
     }
     .measure-box.is-active {
       border: 2.5px solid #10b981;
-      background-color: rgba(16, 185, 129, 0.07);
-      box-shadow: 0 0 12px rgba(16, 185, 129, 0.35);
+      background-color: transparent;
+      box-shadow: 0 0 10px rgba(16, 185, 129, 0.35);
       z-index: 18;
     }
     .measure-box.is-batch-hl {
@@ -53,26 +53,6 @@
       border: 2px solid #f43f5e;
       background-color: rgba(244, 63, 94, 0.16);
       z-index: 16;
-    }
-
-    /* 진행 게이지: 음표/TAB 숫자를 절대 가리지 않도록 마디 바깥쪽 하단에 배치 */
-    .measure-progress-track {
-      position: absolute;
-      left: 0;
-      right: 0;
-      bottom: -7px;
-      height: 4px;
-      background: rgba(15, 23, 42, 0.72);
-      border-radius: 9999px;
-      overflow: hidden;
-      pointer-events: none;
-      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
-    }
-    .measure-progress-fill {
-      height: 100%;
-      width: 0%;
-      background: linear-gradient(90deg, #10b981, #34d399);
-      border-radius: 9999px;
     }
 
     /* 상단 마디 번호 & 기호 배지 */
@@ -913,7 +893,7 @@
           req.onerror = () => { db.close(); resolve(null); };
         } catch (_) {
           db.close();
-          resolve(null);
+          resolve();
         }
       });
     }
@@ -1788,16 +1768,6 @@
             row.appendChild(sp);
           });
           box.appendChild(row);
-        }
-
-        if (m.id === activeId && appState.isPlaying) {
-          const track = document.createElement('div');
-          track.className = 'measure-progress-track';
-          const fill = document.createElement('div');
-          fill.className = 'measure-progress-fill';
-          fill.id = 'activeProgressFill';
-          track.appendChild(fill);
-          box.appendChild(track);
         }
 
         if (appState.tool === 'edit' && m.id === appState.selectedMeasureId) {
@@ -3074,9 +3044,6 @@
 
       const elapsed = now - appState.stepStartTime;
       const progress = clamp(elapsed / Math.max(1, appState.stepDurationMs), 0, 1);
-
-      const fill = document.getElementById('activeProgressFill');
-      if (fill) fill.style.width = `${progress * 100}%`;
 
       const beatIdx = Math.min(step.beats - 1, Math.floor(progress * step.beats));
       if (beatIdx !== appState.lastPlayedBeat) {
